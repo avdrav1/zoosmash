@@ -1,0 +1,591 @@
+// The simulation: all game state and rules. Nothing here touches the canvas.
+// Time advances only through step(), in fixed steps of T.step seconds.
+
+import { T, GATE, SPECIES, FOODS, ITEMS, GOALS } from './data';
+import type { Biome, FoodId, ItemId, SpeciesId } from './data';
+
+export interface Animal {
+  id: number;
+  species: SpeciesId;
+  status: 'ok' | 'sick' | 'dead';
+  zero: number; // seconds spent at zero hearts
+  sick: number; // seconds spent sick
+  boost: number; // seconds left of the post-Vet one-heart floor
+}
+
+export interface Habitat {
+  id: number;
+  x: number;
+  y: number;
+  biome: Biome;
+  animals: Animal[];
+  food: FoodId | null;
+  bowl: number; // seconds of food left
+  items: ItemId[];
+  poops: { x: number; y: number }[]; // offsets inside the habitat
+  poopT: number;
+}
+
+export interface Visitor {
+  id: number;
+  x: number; // tile coordinates; whole numbers are tile centers
+  y: number;
+  route: [number, number][];
+  mode: 'walk' | 'view' | 'drink' | 'lost' | 'gone';
+  goal: 'hab' | 'stand' | 'exit';
+  target: number;
+  wait: number;
+  age: number;
+  seen: number[];
+  drank: boolean;
+  bubble: string | null;
+  bubbleT: number;
+}
+
+export interface Vet {
+  habId: number;
+  x: number;
+  y: number;
+  animalId: number | null;
+  left: number;
+}
+
+export interface State {
+  seed: number;
+  nextId: number;
+  time: number;
+  stars: number; // lifetime stars; unlocks never spend them
+  wows: number;
+  goal: number; // index into GOALS
+  goalBase: number; // wow count when the current goal started
+  habitats: Habitat[];
+  paths: Record<string, true>;
+  stands: { id: number; x: number; y: number }[];
+  visitors: Visitor[];
+  extras: number[]; // seconds left for visitors that are counted, not drawn
+  vets: Vet[];
+  spawnT: number;
+  fx: { x: number; y: number; icon: string; t: number }[];
+  guideDone: boolean;
+}
+
+export const key = (x: number, y: number): string => x + ',' + y;
+
+export function newState(seed = 1): State {
+  return {
+    seed, nextId: 1, time: 0, stars: 0, wows: 0, goal: 0, goalBase: 0,
+    habitats: [], paths: {}, stands: [], visitors: [], extras: [], vets: [],
+    spawnT: 5, fx: [], guideDone: false,
+  };
+}
+
+/** Seeded random number in [0, 1). Keeps the simulation repeatable. */
+function rnd(s: State): number {
+  s.seed = (s.seed + 0x6d2b79f5) | 0;
+  let t = Math.imul(s.seed ^ (s.seed >>> 15), 1 | s.seed);
+  t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+  return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+}
+
+function addFx(s: State, x: number, y: number, icon: string): void {
+  s.fx.push({ x, y, icon, t: 1.2 });
+}
+
+// ---------------------------------------------------------------- queries
+
+export const unlocked = (s: State, stars: number): boolean => s.stars >= stars;
+
+export function inBounds(x: number, y: number): boolean {
+  const b = T.start;
+  return x >= b.x0 && x <= b.x1 && y >= b.y0 && y <= b.y1;
+}
+
+export function habitatAt(s: State, x: number, y: number): Habitat | undefined {
+  return s.habitats.find(h => x >= h.x && x < h.x + T.habSize && y >= h.y && y < h.y + T.habSize);
+}
+
+export function standAt(s: State, x: number, y: number) {
+  return s.stands.find(st => st.x === x && st.y === y);
+}
+
+function tileFree(s: State, x: number, y: number, ignoreHab = 0): boolean {
+  if (!inBounds(x, y)) return false;
+  if (x === GATE.x && y === GATE.y) return false;
+  if (s.paths[key(x, y)]) return false;
+  if (standAt(s, x, y)) return false;
+  const h = habitatAt(s, x, y);
+  return !h || h.id === ignoreHab;
+}
+
+export function canPlaceHabitat(s: State, x: number, y: number, ignoreHab = 0): boolean {
+  for (let dx = 0; dx < T.habSize; dx++)
+    for (let dy = 0; dy < T.habSize; dy++)
+      if (!tileFree(s, x + dx, y + dy, ignoreHab)) return false;
+  return true;
+}
+
+/** What a habitat's species needs, and whether each need is met. */
+export function needs(h: Habitat): { biome: boolean; food: boolean; friend: boolean } | null {
+  const first = h.animals[0];
+  if (!first) return null;
+  const sp = SPECIES[first.species];
+  const living = h.animals.filter(a => a.status !== 'dead').length;
+  return {
+    biome: sp.biome === h.biome,
+    food: h.food === sp.food && h.bowl > 0,
+    friend: sp.friend === 'buddy' ? living >= 2 : h.items.includes(sp.friend),
+  };
+}
+
+/** Hearts from needs alone, before any per-animal state. */
+export function baseHearts(h: Habitat): number {
+  const n = needs(h);
+  if (!n) return 0;
+  let c = Number(n.biome) + Number(n.food) + Number(n.friend);
+  if (h.poops.length >= T.poopPenaltyAt) c = Math.max(0, c - 1);
+  return c;
+}
+
+export function hearts(h: Habitat, a: Animal): number {
+  if (a.status !== 'ok') return 0;
+  return Math.max(baseHearts(h), a.boost > 0 ? 1 : 0);
+}
+
+export function totalHearts(s: State): number {
+  let n = 0;
+  for (const h of s.habitats) for (const a of h.animals) n += hearts(h, a);
+  return n;
+}
+
+const wowWorthy = (h: Habitat): boolean => h.animals.some(a => hearts(h, a) >= T.wowHearts);
+
+// ------------------------------------------------------------ pathfinding
+
+const DIRS: [number, number][] = [[1, 0], [-1, 0], [0, 1], [0, -1]];
+
+export function walkable(s: State, x: number, y: number): boolean {
+  return (x === GATE.x && y === GATE.y) || !!s.paths[key(x, y)];
+}
+
+function adjacent(h: Habitat, x: number, y: number): boolean {
+  const n = T.habSize;
+  const inX = x >= h.x && x < h.x + n;
+  const inY = y >= h.y && y < h.y + n;
+  return (inX && (y === h.y - 1 || y === h.y + n)) || (inY && (x === h.x - 1 || x === h.x + n));
+}
+
+/** Shortest walk from a tile to the nearest tile that passes the goal test. */
+function routeTo(
+  s: State, fx: number, fy: number, goal: (x: number, y: number) => boolean,
+): [number, number][] | null {
+  if (goal(fx, fy) && walkable(s, fx, fy)) return [];
+  const prev = new Map<string, string | null>([[key(fx, fy), null]]);
+  const queue: [number, number][] = [[fx, fy]];
+  for (let i = 0; i < queue.length; i++) {
+    const [cx, cy] = queue[i];
+    for (const [dx, dy] of DIRS) {
+      const nx = cx + dx, ny = cy + dy, k = key(nx, ny);
+      if (prev.has(k) || !walkable(s, nx, ny)) continue;
+      prev.set(k, key(cx, cy));
+      if (goal(nx, ny)) {
+        const out: [number, number][] = [];
+        let cur: string | null = k;
+        while (cur && cur !== key(fx, fy)) {
+          const [px, py] = cur.split(',').map(Number);
+          out.unshift([px, py]);
+          cur = prev.get(cur) ?? null;
+        }
+        return out;
+      }
+      queue.push([nx, ny]);
+    }
+  }
+  return null;
+}
+
+/** Habitats a visitor can reach by path from the gate. */
+export function reachableHabitats(s: State): Habitat[] {
+  const seen = new Set<string>([key(GATE.x, GATE.y)]);
+  const queue: [number, number][] = [[GATE.x, GATE.y]];
+  for (let i = 0; i < queue.length; i++) {
+    const [cx, cy] = queue[i];
+    for (const [dx, dy] of DIRS) {
+      const nx = cx + dx, ny = cy + dy, k = key(nx, ny);
+      if (seen.has(k) || !walkable(s, nx, ny)) continue;
+      seen.add(k);
+      queue.push([nx, ny]);
+    }
+  }
+  return s.habitats.filter(h => queue.some(([x, y]) => adjacent(h, x, y)));
+}
+
+// ---------------------------------------------------------------- actions
+
+export function placeHabitat(s: State, x: number, y: number, biome: Biome): number {
+  if (!canPlaceHabitat(s, x, y)) return 0;
+  const id = s.nextId++;
+  s.habitats.push({ id, x, y, biome, animals: [], food: null, bowl: 0, items: [], poops: [], poopT: 0 });
+  return id;
+}
+
+export function moveHabitat(s: State, id: number, x: number, y: number): boolean {
+  const h = s.habitats.find(h => h.id === id);
+  if (!h || !canPlaceHabitat(s, x, y, id)) return false;
+  h.x = x;
+  h.y = y;
+  return true;
+}
+
+export function setPath(s: State, x: number, y: number): boolean {
+  if (!tileFree(s, x, y)) return false;
+  s.paths[key(x, y)] = true;
+  return true;
+}
+
+export function placeStand(s: State, x: number, y: number): boolean {
+  if (!tileFree(s, x, y)) return false;
+  s.stands.push({ id: s.nextId++, x, y });
+  return true;
+}
+
+export function addAnimal(s: State, habId: number, species: SpeciesId): boolean {
+  const h = s.habitats.find(h => h.id === habId);
+  if (!h || !unlocked(s, SPECIES[species].unlock)) return false;
+  if (h.animals.length >= T.habMax) return false;
+  if (h.animals.length && h.animals[0].species !== species) return false;
+  h.animals.push({ id: s.nextId++, species, status: 'ok', zero: 0, sick: 0, boost: 0 });
+  return true;
+}
+
+export function setFood(s: State, habId: number, food: FoodId): boolean {
+  const h = s.habitats.find(h => h.id === habId);
+  if (!h || !unlocked(s, FOODS[food].unlock)) return false;
+  h.food = food;
+  h.bowl = T.bowlSecs;
+  return true;
+}
+
+export function refill(s: State, habId: number): boolean {
+  const h = s.habitats.find(h => h.id === habId);
+  if (!h || !h.food) return false;
+  h.bowl = T.bowlSecs;
+  return true;
+}
+
+export function addItem(s: State, habId: number, item: ItemId): boolean {
+  const h = s.habitats.find(h => h.id === habId);
+  if (!h || !unlocked(s, ITEMS[item].unlock) || h.items.includes(item)) return false;
+  h.items.push(item);
+  return true;
+}
+
+export function scoop(s: State, habId: number, dx: number, dy: number): boolean {
+  const h = s.habitats.find(h => h.id === habId);
+  if (!h) return false;
+  const i = h.poops.findIndex(p => p.x === dx && p.y === dy);
+  if (i < 0) return false;
+  h.poops.splice(i, 1);
+  return true;
+}
+
+/** Sends the Vet to a habitat that has a sick or dead animal. */
+export function callVet(s: State, habId: number): boolean {
+  const h = s.habitats.find(h => h.id === habId);
+  if (!h || !h.animals.some(a => a.status !== 'ok')) return false;
+  if (s.vets.some(v => v.habId === habId)) return false;
+  s.vets.push({ habId, x: GATE.x, y: GATE.y, animalId: null, left: 0 });
+  return true;
+}
+
+/** Removes a path or stand. On a habitat, removes one animal, then the empty habitat. */
+export function removeAt(s: State, x: number, y: number): boolean {
+  if (s.paths[key(x, y)]) {
+    delete s.paths[key(x, y)];
+    return true;
+  }
+  const st = standAt(s, x, y);
+  if (st) {
+    s.stands.splice(s.stands.indexOf(st), 1);
+    return true;
+  }
+  const h = habitatAt(s, x, y);
+  if (!h) return false;
+  if (h.animals.length) h.animals.pop();
+  else s.habitats.splice(s.habitats.indexOf(h), 1);
+  return true;
+}
+
+export function skipGoal(s: State): void {
+  if (s.goal < GOALS.length) {
+    s.goal++;
+    s.goalBase = s.wows;
+  }
+}
+
+/** Progress toward the current goal as [done, needed], or null when all are finished. */
+export function goalProgress(s: State): [number, number] | null {
+  const g = GOALS[s.goal];
+  if (!g) return null;
+  if (g.kind === 'wows') return [Math.min(g.n, s.wows - s.goalBase), g.n];
+  if (g.kind === 'stand') return [Math.min(g.n, s.stands.length), g.n];
+  let best = 0;
+  for (const h of s.habitats)
+    for (const a of h.animals) if (a.species === g.species) best = Math.max(best, hearts(h, a));
+  return [Math.min(g.n, best), g.n];
+}
+
+// ------------------------------------------------------------------- step
+
+/** Reserved corners: bowl, shelter, and two item spots. Poop never lands there. */
+const RESERVED = new Set(['0,3', '3,0', '3,3', '0,0']);
+
+function addPoop(s: State, h: Habitat): void {
+  if (h.poops.length >= T.poopMax) return;
+  const free: { x: number; y: number }[] = [];
+  for (let x = 0; x < T.habSize; x++)
+    for (let y = 0; y < T.habSize; y++)
+      if (!RESERVED.has(key(x, y)) && !h.poops.some(p => p.x === x && p.y === y)) free.push({ x, y });
+  if (free.length) h.poops.push(free[Math.floor(rnd(s) * free.length)]);
+}
+
+function setBubble(v: Visitor, icon: string): void {
+  v.bubble = icon;
+  v.bubbleT = T.bubbleSecs;
+}
+
+function leave(s: State, v: Visitor): void {
+  const r = routeTo(s, Math.round(v.x), Math.round(v.y), (x, y) => x === GATE.x && y === GATE.y);
+  if (!r) {
+    v.mode = 'gone';
+    return;
+  }
+  v.goal = 'exit';
+  v.route = r;
+  v.mode = 'walk';
+}
+
+function choose(s: State, v: Visitor): void {
+  const fx = Math.round(v.x), fy = Math.round(v.y);
+  if (!v.drank && v.age >= T.thirstyAt) {
+    setBubble(v, '🥤');
+    const r = routeTo(s, fx, fy, (x, y) => s.stands.some(st => Math.abs(st.x - x) + Math.abs(st.y - y) === 1));
+    if (!r) return leave(s, v);
+    v.goal = 'stand';
+    v.route = r;
+    v.mode = 'walk';
+    return;
+  }
+  if (v.age >= T.maxAge) return leave(s, v);
+  const reach = reachableHabitats(s);
+  if (!reach.length) return leave(s, v);
+  const fresh = reach.filter(h => !v.seen.includes(h.id));
+  const pool = fresh.length ? fresh : reach;
+  const h = pool[Math.floor(rnd(s) * pool.length)];
+  const r = routeTo(s, fx, fy, (x, y) => adjacent(h, x, y));
+  if (!r) return leave(s, v);
+  v.goal = 'hab';
+  v.target = h.id;
+  v.route = r;
+  v.mode = 'walk';
+}
+
+function arrive(s: State, v: Visitor): void {
+  if (v.goal === 'exit') {
+    v.mode = 'gone';
+  } else if (v.goal === 'stand') {
+    v.mode = 'drink';
+    v.wait = T.drinkSecs;
+    v.drank = true;
+    v.seen = []; // a drink refreshes the visitor for a second round of wows
+  } else {
+    v.mode = 'view';
+    v.wait = T.viewSecs;
+    const h = s.habitats.find(h => h.id === v.target);
+    if (h && !v.seen.includes(h.id)) {
+      v.seen.push(h.id);
+      if (wowWorthy(h)) {
+        setBubble(v, '🤩');
+        s.stars++;
+        s.wows++;
+        addFx(s, v.x, v.y - 0.8, '⭐');
+      }
+    }
+  }
+}
+
+function spawn(s: State): void {
+  if (s.visitors.length >= T.maxDrawn) {
+    s.extras.push(T.extraStay);
+    return;
+  }
+  const v: Visitor = {
+    id: s.nextId++, x: GATE.x, y: GATE.y, route: [], mode: 'walk', goal: 'hab', target: 0,
+    wait: 0, age: 0, seen: [], drank: false, bubble: null, bubbleT: 0,
+  };
+  s.visitors.push(v);
+  if (!reachableHabitats(s).length) {
+    v.mode = 'lost';
+    v.wait = T.lostSecs;
+    setBubble(v, '❓');
+  } else {
+    choose(s, v);
+  }
+}
+
+function stepVisitor(s: State, v: Visitor, dt: number): void {
+  v.age += dt;
+  if (v.bubbleT > 0 && (v.bubbleT -= dt) <= 0) v.bubble = null;
+  if (v.mode === 'walk') {
+    if (!v.route.length) return arrive(s, v);
+    const [nx, ny] = v.route[0];
+    if (!walkable(s, nx, ny)) return leave(s, v); // the path ahead was removed
+    const dx = nx - v.x, dy = ny - v.y, d = Math.hypot(dx, dy), m = T.visitorSpeed * dt;
+    if (d <= m) {
+      v.x = nx;
+      v.y = ny;
+      v.route.shift();
+    } else {
+      v.x += (dx / d) * m;
+      v.y += (dy / d) * m;
+    }
+  } else if (v.mode !== 'gone' && (v.wait -= dt) <= 0) {
+    if (v.mode === 'lost') v.mode = 'gone';
+    else choose(s, v);
+  }
+}
+
+function stepVets(s: State, dt: number): void {
+  for (let i = s.vets.length - 1; i >= 0; i--) {
+    const v = s.vets[i];
+    const h = s.habitats.find(h => h.id === v.habId);
+    if (!h) {
+      s.vets.splice(i, 1);
+      continue;
+    }
+    const tx = h.x + 1.5, ty = h.y + 1.5;
+    const dx = tx - v.x, dy = ty - v.y, d = Math.hypot(dx, dy);
+    if (d > 0.05) {
+      const m = Math.min(d, T.vetSpeed * dt);
+      v.x += (dx / d) * m;
+      v.y += (dy / d) * m;
+      continue;
+    }
+    if (v.animalId == null) {
+      const a = h.animals.find(a => a.status === 'sick') ?? h.animals.find(a => a.status === 'dead');
+      if (!a) {
+        s.vets.splice(i, 1);
+        continue;
+      }
+      v.animalId = a.id;
+      v.left = a.status === 'sick' ? T.healSecs : T.reviveSecs;
+      continue;
+    }
+    v.left -= dt;
+    if (v.left <= 0) {
+      const a = h.animals.find(a => a.id === v.animalId);
+      if (a) {
+        a.status = 'ok';
+        a.zero = 0;
+        a.sick = 0;
+        a.boost = T.boostSecs;
+        addFx(s, tx, ty - 0.5, '💖');
+      }
+      v.animalId = null;
+    }
+  }
+}
+
+function checkGoal(s: State): void {
+  const g = GOALS[s.goal];
+  const p = goalProgress(s);
+  if (!g || !p || p[0] < p[1]) return;
+  s.stars += g.stars;
+  addFx(s, GATE.x, GATE.y - 1, '🎉');
+  s.goal++;
+  s.goalBase = s.wows;
+}
+
+/** Advances the whole zoo by one fixed step. */
+export function step(s: State): void {
+  const dt = T.step;
+  s.time += dt;
+
+  const treating = new Set<number>();
+  for (const v of s.vets) if (v.animalId != null) treating.add(v.animalId);
+
+  for (const h of s.habitats) {
+    if (h.animals.some(a => a.status !== 'dead')) {
+      h.bowl = Math.max(0, h.bowl - dt);
+      h.poopT += dt;
+      if (h.poopT >= T.poopEvery) {
+        h.poopT = 0;
+        addPoop(s, h);
+      }
+    }
+    for (const a of h.animals) {
+      if (treating.has(a.id)) continue; // the clock stops while the Vet works
+      if (a.status === 'ok') {
+        a.boost = Math.max(0, a.boost - dt);
+        if (hearts(h, a) === 0) {
+          a.zero += dt;
+          if (a.zero >= T.sickAfter) {
+            a.status = 'sick';
+            a.sick = 0;
+          }
+        } else {
+          a.zero = 0;
+        }
+      } else if (a.status === 'sick') {
+        a.sick += dt;
+        if (a.sick >= T.dieAfter) a.status = 'dead';
+      }
+    }
+  }
+
+  stepVets(s, dt);
+
+  s.spawnT -= dt;
+  if (s.spawnT <= 0) {
+    spawn(s);
+    s.spawnT = Math.max(T.spawnMin, T.spawnBase - T.spawnPerHeart * totalHearts(s));
+  }
+  for (const v of s.visitors) stepVisitor(s, v, dt);
+  if (s.visitors.some(v => v.mode === 'gone')) s.visitors = s.visitors.filter(v => v.mode !== 'gone');
+
+  for (let i = s.extras.length - 1; i >= 0; i--) {
+    if ((s.extras[i] -= dt) > 0) continue;
+    s.extras.splice(i, 1);
+    if (reachableHabitats(s).some(wowWorthy)) {
+      s.stars++;
+      s.wows++;
+    }
+  }
+
+  checkGoal(s);
+
+  for (const f of s.fx) f.t -= dt;
+  if (s.fx.length && s.fx[0].t <= 0) s.fx = s.fx.filter(f => f.t > 0);
+}
+
+// ------------------------------------------------------------------- save
+
+const SAVE_VERSION = 1;
+
+export function exportSave(s: State): string {
+  return JSON.stringify({ version: SAVE_VERSION, state: s });
+}
+
+/** Reads a save string. Older versions are migrated here, never wiped. */
+export function importSave(raw: string): State | null {
+  try {
+    const data = JSON.parse(raw);
+    if (!data || typeof data !== 'object' || !data.state) return null;
+    // Future versions: migrate data.state step by step until it matches SAVE_VERSION.
+    if (data.version !== SAVE_VERSION) return null;
+    const st = data.state as State;
+    if (!Array.isArray(st.habitats) || typeof st.stars !== 'number') return null;
+    return { ...newState(st.seed), ...st };
+  } catch {
+    return null;
+  }
+}
