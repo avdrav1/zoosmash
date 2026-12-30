@@ -1008,3 +1008,110 @@ Object.assign(ART, {
   zoomIn: (g: G) => magnifier(g, true),
   zoomOut: (g: G) => magnifier(g, false),
 });
+
+// ------------------------------------------------------------ reptiles
+
+function tortoise(g: G): void {
+  const Sk = '#9cbd63', Sh = '#a47a3f';
+  shape(g, Sk, [P(-30, 12, -42, 19, -30, 22)], 4);
+  shape(g, '#86a653', [R(-22, 16, 11, 18, 5), R(10, 16, 11, 18, 5)], 4);
+  shape(g, Sk, [R(16, 0, 18, 10, 5), E(32, 2, 11, 9)], 4);
+  const dome: PathFn = g2 => {
+    g2.moveTo(-34, 18);
+    g2.quadraticCurveTo(-32, -26, 0, -26);
+    g2.quadraticCurveTo(32, -26, 34, 18);
+    g2.closePath();
+  };
+  shape(g, Sh, [dome]);
+  clip(g, [dome], () => {
+    shape(g, '#c9a05a', [E(0, -6, 11, 9), E(-19, 4, 8, 8), E(19, 4, 8, 8), E(-10, -20, 7, 5), E(10, -20, 7, 5)], 2.5);
+    fill(g, '#7a5a2c', R(-36, 12, 72, 8, 0));
+  });
+  eye(g, 35, 0, 2.4);
+  g.strokeStyle = INK;
+  g.lineWidth = 1.6;
+  g.beginPath();
+  g.arc(37, 5, 3, 0.2 * Math.PI, 0.8 * Math.PI);
+  g.stroke();
+  blush(g, 30, 7);
+}
+
+function chameleon(g: G): void {
+  const C = '#7ccf5a', D = '#5fae45';
+  line(g, INK, 9, -42, 30, 42, 30);
+  line(g, '#9b6a3c', 5, -42, 30, 42, 30);
+  twoTone(g, C, 12, 7, () => {
+    g.moveTo(-22, 6);
+    g.arc(-32, 10, 10, -0.2 * Math.PI, 1.5 * Math.PI);
+  });
+  shape(g, D, [R(-14, 12, 7, 16, 3), R(8, 12, 7, 16, 3)], 4);
+  const body = E(-2, 4, 24, 14);
+  shape(g, C, [body, P(13, -10, 25, -26, 32, -8), E(22, -2, 13, 11)]);
+  clip(g, [body], () => {
+    for (const x of [-16, -6, 4]) line(g, '#f2cf5b', 4, x, -12, x + 3, 18);
+  });
+  shape(g, '#b5e89a', [E(24, -5, 6.5, 6.5)], 3);
+  fill(g, '#2a1d14', E(25, -5, 2.4, 2.4));
+  line(g, INK, 1.8, 27, 4, 34, 2);
+}
+
+function snake(g: G): void {
+  const C = '#6fbf4e';
+  twoTone(g, C, 19, 13, () => {
+    g.moveTo(-34, 28);
+    g.bezierCurveTo(-10, 40, 30, 36, 30, 22);
+    g.bezierCurveTo(30, 6, -26, 14, -24, -2);
+    g.bezierCurveTo(-22, -16, 6, -12, 14, -22);
+  });
+  fill(g, '#f2cf5b', E(-12, 33, 4, 3), E(16, 31, 4, 3), E(28, 18, 3, 4), E(6, 9, 4, 3), E(-18, 5, 3, 4), E(-8, -11, 4, 3));
+  line(g, '#e5484d', 2.5, 28, -31, 38, -36);
+  line(g, '#e5484d', 2.5, 38, -36, 43, -41);
+  line(g, '#e5484d', 2.5, 38, -36, 44, -34);
+  shape(g, C, [E(20, -27, 12, 9, -0.5)], 4);
+  eye(g, 22, -30, 2.6);
+  blush(g, 16, -23);
+}
+
+function komodo(g: G): void {
+  const C = '#8a8068', D = '#6f664f';
+  shape(g, C, [P(-12, 4, -50, 14, -48, 21, -12, 21)]);
+  shape(g, D, [R(-20, 14, 10, 14, 4), R(8, 14, 10, 14, 4)], 4);
+  line(g, '#ff8fa3', 2.5, 38, 7, 47, 9);
+  line(g, '#ff8fa3', 2.5, 47, 9, 51, 6);
+  line(g, '#ff8fa3', 2.5, 47, 9, 51, 12);
+  shape(g, C, [E(-4, 10, 24, 11), P(12, 2, 22, -2, 24, 14, 12, 18), E(27, 5, 14, 9)]);
+  fill(g, D, E(-14, 6, 3, 2), E(-4, 4, 3, 2), E(6, 6, 3, 2), E(-9, 13, 3, 2), E(2, 13, 3, 2));
+  fill(g, '#c9c0a4', E(-2, 18, 16, 3.5));
+  fill(g, '#2a1d14', E(38, 2, 1.3, 1.3));
+  eye(g, 28, 1, 2.4);
+  line(g, INK, 1.8, 30, 9, 40, 8);
+}
+
+Object.assign(ART, {
+  '🐢': tortoise,
+  '🦎': chameleon,
+  '🐍': snake,
+  komodo,
+  '🥚': (g: G) => {
+    shape(g, '#fffaf0', [g2 => {
+      g2.moveTo(0, -30);
+      g2.bezierCurveTo(22, -30, 26, 30, 0, 30);
+      g2.bezierCurveTo(-26, 30, -22, -30, 0, -30);
+      g2.closePath();
+    }]);
+    fill(g, '#e9dcc0', E(-8, 6, 3, 2.5), E(7, 14, 2.5, 2), E(8, -8, 2.5, 2), E(-4, -14, 2, 2));
+    fill(g, 'rgba(255,255,255,0.9)', E(-8, -14, 5, 8, 0.3));
+  },
+  log: (g: G) => {
+    shape(g, '#a8703a', [R(-38, -8, 76, 28, 14)]);
+    line(g, '#8b5a2b', 2.5, -12, -2, 20, -2);
+    line(g, '#8b5a2b', 2.5, -4, 8, 28, 8);
+    shape(g, '#d9a164', [E(-29, 6, 8, 13)], 4);
+    g.strokeStyle = '#a8703a';
+    g.lineWidth = 2;
+    g.beginPath();
+    g.ellipse(-29, 6, 4, 7, 0, 0, TAU);
+    g.stroke();
+    shape(g, '#7ccf5a', [E(18, -14, 8, 4, -0.5)], 3);
+  },
+});

@@ -92,11 +92,12 @@ export const BIOMES: Record<Biome, { color: string; unlock: number }> = {
   water: { color: '#6ec3f0', unlock: 45 },
 };
 
-export type FoodId = 'hay' | 'leaves' | 'meat' | 'bugs' | 'fish' | 'fruit' | 'shrimp' | 'bamboo';
-export type ItemId = 'tree' | 'rock' | 'tunnel' | 'ball' | 'slide' | 'swing' | 'pool';
+export type FoodId = 'hay' | 'leaves' | 'meat' | 'bugs' | 'fish' | 'fruit' | 'shrimp' | 'bamboo' | 'egg';
+export type ItemId = 'tree' | 'rock' | 'tunnel' | 'ball' | 'slide' | 'swing' | 'pool' | 'log';
 export type DecorId = 'bench' | 'flowers' | 'pine' | 'lamp' | 'flag' | 'fountain';
 export type SpeciesId = 'zebra' | 'giraffe' | 'lion' | 'meerkat' | 'camel' | 'penguin' | 'polarbear' | 'otter'
-  | 'monkey' | 'elephant' | 'flamingo' | 'crocodile' | 'panda';
+  | 'monkey' | 'elephant' | 'flamingo' | 'crocodile' | 'panda'
+  | 'tortoise' | 'chameleon' | 'snake' | 'komodo';
 
 export const FOODS: Record<FoodId, { icon: string; unlock: number }> = {
   hay: { icon: '🌾', unlock: 0 },
@@ -107,6 +108,7 @@ export const FOODS: Record<FoodId, { icon: string; unlock: number }> = {
   fruit: { icon: '🍌', unlock: 12 },
   shrimp: { icon: '🦐', unlock: 55 },
   bamboo: { icon: 'bamboo', unlock: 80 },
+  egg: { icon: '🥚', unlock: 30 },
 };
 
 export const ITEMS: Record<ItemId, { icon: string; unlock: number }> = {
@@ -117,6 +119,7 @@ export const ITEMS: Record<ItemId, { icon: string; unlock: number }> = {
   slide: { icon: 'slide', unlock: 45 },
   swing: { icon: 'swing', unlock: 12 },
   pool: { icon: 'pool', unlock: 20 },
+  log: { icon: 'log', unlock: 30 },
 };
 
 /** Decorations sit on one tile. One near a habitat doubles the stars from its wows. */
@@ -154,6 +157,11 @@ export const SPECIES: Record<SpeciesId, SpeciesDef> = {
   flamingo: { name: 'Flamingo', icon: '🦩', biome: 'water', food: 'shrimp', friend: 'buddy', unlock: 55 },
   crocodile: { name: 'Crocodile', icon: '🐊', biome: 'water', food: 'meat', friend: 'rock', unlock: 65 },
   panda: { name: 'Panda', icon: '🐼', biome: 'grass', food: 'bamboo', friend: 'ball', unlock: 80 },
+  // Reptiles. The crocodile above is one too.
+  tortoise: { name: 'Tortoise', icon: '🐢', biome: 'sand', food: 'leaves', friend: 'buddy', unlock: 13 },
+  chameleon: { name: 'Chameleon', icon: '🦎', biome: 'grass', food: 'bugs', friend: 'tree', unlock: 18 },
+  snake: { name: 'Snake', icon: '🐍', biome: 'sand', food: 'egg', friend: 'log', unlock: 30 },
+  komodo: { name: 'Komodo dragon', icon: 'komodo', biome: 'sand', food: 'meat', friend: 'pool', unlock: 60 },
 };
 
 export type Goal =
@@ -182,4 +190,8 @@ export const GOALS: Goal[] = [
   { id: 'flamingo3', kind: 'hearts', species: 'flamingo', n: 3, stars: 5 },
   { id: 'crocodile3', kind: 'hearts', species: 'crocodile', n: 3, stars: 5 },
   { id: 'panda3', kind: 'hearts', species: 'panda', n: 3, stars: 6 },
+  { id: 'tortoise3', kind: 'hearts', species: 'tortoise', n: 3, stars: 3 },
+  { id: 'chameleon3', kind: 'hearts', species: 'chameleon', n: 3, stars: 3 },
+  { id: 'snake3', kind: 'hearts', species: 'snake', n: 3, stars: 4 },
+  { id: 'komodo3', kind: 'hearts', species: 'komodo', n: 3, stars: 5 },
 ];

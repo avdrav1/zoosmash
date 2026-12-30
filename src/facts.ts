@@ -17,4 +17,8 @@ export const FACTS: Record<SpeciesId, string> = {
   flamingo: 'Flamingos turn pink from the food they eat.',
   crocodile: 'Crocodiles cannot stick out their tongues.',
   panda: 'A giant panda spends most of its day eating bamboo.',
+  tortoise: 'A tortoise can pull its head and legs inside its shell.',
+  chameleon: 'A chameleon can move each eye on its own.',
+  snake: 'Snakes smell with their tongues.',
+  komodo: 'The Komodo dragon is the largest lizard in the world.',
 };

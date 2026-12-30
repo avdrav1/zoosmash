@@ -25,7 +25,7 @@ This build covers milestones 1 to 8 of the build prompt, except offline support.
 
 ## What is in the game
 
-- Four biomes (grass, sand, ice, water) and thirteen species, unlocked by lifetime stars.
+- Four biomes (grass, sand, ice, water) and seventeen species, unlocked by lifetime stars. Five are reptiles: tortoise, chameleon, snake, Komodo dragon, and crocodile.
 - The smash tool: a wrecking ball that knocks down paths, stands, and decorations in one hit and a habitat in three.
 - Habitat names: tap a habitat, tap its name tag, then type a name (up to 14 letters) or roll the dice for a random one. The name shows on a sign on the fence.
 - A zookeeper arrives once the zoo has three habitats and scoops poop on her own. She stays even if the zoo later drops below three.
@@ -38,7 +38,7 @@ This build covers milestones 1 to 8 of the build prompt, except offline support.
 - Journal: a sticker and a fact the first time each species reaches three hearts.
 - Events: an escaped monkey to tap, a rainy day, and a school trip.
 - Sound effects with a mute button.
-- Eighteen goal cards, the pointing-hand guide, and saving to localStorage (version 1 and 2 saves migrate).
+- Twenty-two goal cards, the pointing-hand guide, and saving to localStorage (version 1 and 2 saves migrate).
 
 ## Choices made while building
 

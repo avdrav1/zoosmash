@@ -238,16 +238,15 @@ export function layout(s: State, v: View): Layout {
   let tray: Btn[] = [];
   let trayBox: Box | null = null;
   if (v.cat) {
+    // A tray wraps onto a second row when its buttons would get too small.
     const opts = trayOptions(s, v.cat);
-    const ts = Math.max(48, Math.min(size, (v.w - 24 - gap) / opts.length - gap));
-    let tx = (v.w - (opts.length * (ts + gap) - gap)) / 2;
-    const ty = barTop - ts - 16;
-    trayBox = { x: tx - 10, y: ty - 8, w: opts.length * (ts + gap) - gap + 20, h: ts + 18 };
-    tray = opts.map(o => {
-      const b: Btn = { ...o, x: tx, y: ty, w: ts, h: ts };
-      tx += ts + gap;
-      return b;
-    });
+    const fitPer = Math.max(1, Math.floor((v.w - 24 + gap) / (56 + gap)));
+    const rows = Math.ceil(opts.length / fitPer), per = Math.ceil(opts.length / rows);
+    const ts = Math.max(48, Math.min(size, (v.w - 24 - gap) / per - gap));
+    const rowW = per * (ts + gap) - gap;
+    const x0 = (v.w - rowW) / 2, y0 = barTop - rows * (ts + gap) - 10;
+    trayBox = { x: x0 - 10, y: y0 - 8, w: rowW + 20, h: rows * (ts + gap) + 12 };
+    tray = opts.map((o, i) => ({ ...o, x: x0 + (i % per) * (ts + gap), y: y0 + Math.floor(i / per) * (ts + gap), w: ts, h: ts }));
   }
 
   const b48 = Math.max(48, 48 * u);
@@ -277,7 +276,7 @@ export function layout(s: State, v: View): Layout {
     const box = { x: (v.w - bw) / 2, y: (v.h - bh) / 2, w: bw, h: bh };
     const pad = 12, head = 68;
     const all = (Object.keys(SPECIES) as SpeciesId[]).sort((p, q) => SPECIES[p].unlock - SPECIES[q].unlock);
-    const cols = Math.ceil(Math.sqrt(all.length * 1.4)), rows = Math.ceil(all.length / cols);
+    const cols = Math.ceil(Math.sqrt(all.length * 2)), rows = Math.ceil(all.length / cols);
     const cw = (bw - pad * (cols + 1)) / cols, ch = (bh - head - pad * (rows + 1)) / rows;
     journal = {
       box,
