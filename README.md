@@ -16,7 +16,8 @@ This is v0: milestones 1 to 5 of the build prompt (the first playable version).
 
 - `src/data.ts`: every tuning number, the species, foods, items, and goal cards.
 - `src/sim.ts`: game state and rules. Never touches the canvas. Advances in 100 ms steps.
-- `src/view.ts`: layout and drawing. `sprite()` is the one place art is drawn.
+- `src/art.ts`: the drawn art. Each sprite is painted in code inside a 100 x 100 box; there are no image files.
+- `src/view.ts`: layout and drawing. `sprite()` is the one place art is drawn, and falls back to emoji for any icon without art.
 - `src/main.ts`: game loop, touch input, saving, and the first-minute guide.
 - `tests/sim.test.ts`: tests for hearts, food, poop, sickness, the Vet, visitors, stars, unlocks, goals, and saving.
 

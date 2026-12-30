@@ -1,0 +1,536 @@
+// Drawn art. Each entry paints one sprite inside a 100 x 100 box centered on
+// (0, 0). The view renders each sprite once to an offscreen canvas and reuses it.
+// Keys match the icons used in data.ts; anything without an entry falls back to emoji.
+
+type G = CanvasRenderingContext2D;
+type PathFn = (g: G) => void;
+
+export const INK = '#4a3422';
+const TAU = Math.PI * 2;
+
+// ------------------------------------------------------------- path tools
+
+const E = (x: number, y: number, rx: number, ry: number, rot = 0): PathFn => g => {
+  g.moveTo(x + rx * Math.cos(rot), y + rx * Math.sin(rot));
+  g.ellipse(x, y, rx, ry, rot, 0, TAU);
+};
+
+const R = (x: number, y: number, w: number, h: number, r: number): PathFn => g => {
+  g.moveTo(x + r, y);
+  g.arcTo(x + w, y, x + w, y + h, r);
+  g.arcTo(x + w, y + h, x, y + h, r);
+  g.arcTo(x, y + h, x, y, r);
+  g.arcTo(x, y, x + w, y, r);
+  g.closePath();
+};
+
+const P = (...p: number[]): PathFn => g => {
+  g.moveTo(p[0], p[1]);
+  for (let i = 2; i < p.length; i += 2) g.lineTo(p[i], p[i + 1]);
+  g.closePath();
+};
+
+const starPath = (cx: number, cy: number, outer: number, inner: number): PathFn => g => {
+  for (let i = 0; i < 10; i++) {
+    const a = -Math.PI / 2 + (i * Math.PI) / 5, r = i % 2 ? inner : outer;
+    if (i) g.lineTo(cx + r * Math.cos(a), cy + r * Math.sin(a));
+    else g.moveTo(cx + r * Math.cos(a), cy + r * Math.sin(a));
+  }
+  g.closePath();
+};
+
+const heartPath = (s = 1): PathFn => g => {
+  g.moveTo(0, 32 * s);
+  g.bezierCurveTo(-52 * s, -2 * s, -30 * s, -44 * s, 0, -16 * s);
+  g.bezierCurveTo(30 * s, -44 * s, 52 * s, -2 * s, 0, 32 * s);
+  g.closePath();
+};
+
+/** Outlines every path, then fills every path, so joined shapes share one outline. */
+function shape(g: G, color: string, paths: PathFn[], lw = 5): void {
+  g.lineJoin = 'round';
+  g.lineCap = 'round';
+  g.strokeStyle = INK;
+  g.lineWidth = lw;
+  for (const p of paths) {
+    g.beginPath();
+    p(g);
+    g.stroke();
+  }
+  g.fillStyle = color;
+  for (const p of paths) {
+    g.beginPath();
+    p(g);
+    g.fill();
+  }
+}
+
+function fill(g: G, color: string, ...paths: PathFn[]): void {
+  g.fillStyle = color;
+  for (const p of paths) {
+    g.beginPath();
+    p(g);
+    g.fill();
+  }
+}
+
+function line(g: G, color: string, lw: number, ...p: number[]): void {
+  g.lineCap = 'round';
+  g.lineJoin = 'round';
+  g.strokeStyle = color;
+  g.lineWidth = lw;
+  g.beginPath();
+  g.moveTo(p[0], p[1]);
+  for (let i = 2; i < p.length; i += 2) g.lineTo(p[i], p[i + 1]);
+  g.stroke();
+}
+
+function clip(g: G, paths: PathFn[], paint: () => void): void {
+  g.save();
+  g.beginPath();
+  for (const p of paths) p(g);
+  g.clip();
+  paint();
+  g.restore();
+}
+
+function eye(g: G, x: number, y: number, r = 3.4): void {
+  fill(g, '#2a1d14', E(x, y, r, r * 1.1));
+  fill(g, '#fff', E(x + r * 0.3, y - r * 0.4, r * 0.35, r * 0.35));
+}
+
+const blush = (g: G, x: number, y: number): void => fill(g, 'rgba(255,110,130,0.45)', E(x, y, 4.5, 2.8));
+
+function word(g: G, text: string, x: number, y: number, size: number, color: string, outline = 0): void {
+  g.font = `900 ${size}px ui-rounded,"Arial Rounded MT Bold",system-ui,sans-serif`;
+  g.textAlign = 'center';
+  g.textBaseline = 'middle';
+  if (outline) {
+    g.lineJoin = 'round';
+    g.strokeStyle = INK;
+    g.lineWidth = outline;
+    g.strokeText(text, x, y);
+  }
+  g.fillStyle = color;
+  g.fillText(text, x, y);
+}
+
+// ---------------------------------------------------------------- animals
+
+function zebra(g: G): void {
+  const W = '#ffffff', D = '#3d3d49';
+  line(g, INK, 4, -27, 2, -38, 10, -37, 20);
+  fill(g, D, E(-37, 22, 4, 6));
+  shape(g, '#dfe1ea', [R(-17, 14, 9, 26, 4), R(13, 14, 9, 26, 4)]);
+  fill(g, D, R(-17, 35, 9, 5, 2), R(13, 35, 9, 5, 2));
+  shape(g, D, [P(6, -36, 15, -42, 5, -22, 2, -2, -8, -4, -3, -24)]);
+  const body = E(-2, 6, 28, 18), l1 = R(-25, 14, 10, 27, 4), l2 = R(4, 14, 10, 27, 4);
+  const head = E(22, -18, 18, 16);
+  shape(g, W, [E(10, -34, 5, 9, -0.4), E(26, -36, 5, 9, 0.2), body, l1, l2, head]);
+  clip(g, [body, l1, l2], () => {
+    for (const x of [-22, -12, -2, 8]) line(g, D, 5, x, -14, x - 5, 12);
+    for (const x of [-25, 4]) for (const y of [24, 31]) line(g, D, 3.5, x, y, x + 10, y);
+  });
+  clip(g, [head], () => {
+    line(g, D, 4, 10, -38, 14, -25);
+    line(g, D, 4, 19, -40, 21, -27);
+    line(g, D, 4, 28, -38, 28, -28);
+  });
+  fill(g, D, R(-25, 36, 10, 6, 2), R(4, 36, 10, 6, 2));
+  shape(g, '#5b5b68', [E(35, -9, 9, 8)], 4);
+  fill(g, '#2a1d14', E(39, -10, 1.4, 2));
+  fill(g, '#f7b6c2', E(10, -34, 2.2, 5, -0.4), E(26, -36, 2.2, 5, 0.2));
+  eye(g, 24, -19);
+  blush(g, 17, -9);
+}
+
+function giraffe(g: G): void {
+  const Y = '#f8c94e', S = '#b8722c', L = '#fde9b0';
+  line(g, INK, 4, -25, 12, -33, 24);
+  fill(g, S, E(-33, 27, 3, 5));
+  shape(g, '#e2b23a', [R(-15, 22, 7, 24, 3), R(7, 22, 7, 24, 3)]);
+  fill(g, S, R(-15, 42, 7, 4, 2), R(7, 42, 7, 4, 2));
+  line(g, INK, 4.5, 14, -42, 13, -50);
+  line(g, INK, 4.5, 23, -42, 24, -50);
+  shape(g, S, [E(13, -52, 3, 3), E(24, -52, 3, 3)], 3);
+  const body = E(-6, 16, 22, 14), neck = P(2, 8, 11, -34, 25, -34, 20, 12);
+  const l1 = R(-23, 22, 8, 25, 3), l2 = R(0, 22, 8, 25, 3);
+  shape(g, Y, [E(7, -41, 7, 4, -0.5), body, neck, l1, l2, E(19, -36, 13, 10)]);
+  clip(g, [body, neck], () => {
+    fill(g, S, E(-16, 10, 6, 5), E(-4, 19, 6, 5), E(6, 8, 5, 5), E(-12, 26, 4, 3),
+      E(11, -5, 4, 5), E(15, -19, 4, 5), E(12, 21, 4, 4), E(-24, 20, 4, 4));
+  });
+  fill(g, S, R(-23, 43, 8, 4, 2), R(0, 43, 8, 4, 2));
+  shape(g, L, [E(28, -32, 8, 6)], 4);
+  fill(g, '#2a1d14', E(32, -33, 1.2, 1.6));
+  eye(g, 19, -38, 3);
+  blush(g, 14, -31);
+}
+
+function lion(g: G): void {
+  const Gd = '#f3b853', M = '#a55a1e', L = '#fde3ad';
+  g.lineCap = 'round';
+  for (const [c, w] of [[INK, 8], [Gd, 4]] as [string, number][]) {
+    g.strokeStyle = c;
+    g.lineWidth = w;
+    g.beginPath();
+    g.moveTo(-28, 6);
+    g.quadraticCurveTo(-46, 2, -40, -14);
+    g.stroke();
+  }
+  shape(g, M, [E(-40, -17, 5, 6)], 4);
+  shape(g, '#d9a03d', [R(-16, 16, 9, 22, 4), R(10, 16, 9, 22, 4)]);
+  shape(g, Gd, [E(-6, 10, 26, 16), R(-26, 16, 11, 23, 5), R(0, 16, 11, 23, 5)]);
+  const mane: PathFn[] = [E(20, -10, 20, 20)];
+  for (let i = 0; i < 10; i++) mane.push(E(20 + 19 * Math.cos((i * TAU) / 10), -10 + 19 * Math.sin((i * TAU) / 10), 9, 9));
+  shape(g, M, mane);
+  shape(g, Gd, [E(7, -26, 6, 6), E(33, -26, 6, 6)], 4);
+  fill(g, '#f7b6c2', E(7, -26, 2.8, 2.8), E(33, -26, 2.8, 2.8));
+  shape(g, Gd, [E(20, -10, 15, 14)], 4);
+  fill(g, L, E(20, -3, 9, 6.5));
+  fill(g, M, P(16.5, -8, 23.5, -8, 20, -3.5));
+  g.strokeStyle = INK;
+  g.lineWidth = 1.8;
+  g.beginPath();
+  g.arc(17.2, -2.5, 2.8, 0, Math.PI);
+  g.stroke();
+  g.beginPath();
+  g.arc(22.8, -2.5, 2.8, 0, Math.PI);
+  g.stroke();
+  eye(g, 13, -14, 2.8);
+  eye(g, 27, -14, 2.8);
+  blush(g, 9, -6);
+  blush(g, 31, -6);
+}
+
+// ----------------------------------------------------------------- people
+
+interface Look {
+  skin: string;
+  hair: string;
+  shirt: string;
+  style: 'short' | 'long' | 'bun' | 'cap';
+  pants?: string;
+  vet?: boolean;
+}
+
+function person(g: G, o: Look): void {
+  shape(g, o.pants ?? '#4b5d8a', [R(-11, 26, 9, 18, 3), R(2, 26, 9, 18, 3)], 4);
+  fill(g, '#3a2a20', R(-12, 41, 11, 5, 2), R(1, 41, 11, 5, 2));
+  shape(g, o.shirt, [E(-17, 16, 5, 10, 0.25), E(17, 16, 5, 10, -0.25), R(-14, 2, 28, 28, 9)], 4);
+  fill(g, o.skin, E(-19, 25, 3.6, 3.6), E(19, 25, 3.6, 3.6));
+  if (o.vet) {
+    fill(g, '#e5484d', R(-3, 9, 6, 15, 1.5), R(-7.5, 13.5, 15, 6, 1.5));
+  }
+  if (o.style === 'long') shape(g, o.hair, [R(-21, -31, 42, 36, 15)], 4);
+  if (o.style === 'bun') shape(g, o.hair, [E(0, -34, 8, 7)], 4);
+  const head = E(0, -14, 18, 17);
+  shape(g, o.skin, [head], 4);
+  clip(g, [head], () => fill(g, o.hair, o.style === 'cap' ? R(-20, -34, 40, 13, 0) : E(0, -29, 22, 13)));
+  g.strokeStyle = INK;
+  g.lineWidth = 2;
+  g.beginPath();
+  head(g);
+  g.stroke();
+  if (o.style === 'cap') {
+    shape(g, '#e94f4f', [g2 => {
+      g2.moveTo(-18, -21);
+      g2.arc(0, -21, 18, Math.PI, 0);
+      g2.closePath();
+    }, R(-2, -24, 26, 6, 3)], 4);
+  }
+  fill(g, '#2a1d14', E(-6, -12, 2.4, 3), E(6, -12, 2.4, 3));
+  g.strokeStyle = '#2a1d14';
+  g.lineWidth = 2;
+  g.lineCap = 'round';
+  g.beginPath();
+  g.arc(0, -8, 5, 0.15 * Math.PI, 0.85 * Math.PI);
+  g.stroke();
+  blush(g, -11, -6);
+  blush(g, 11, -6);
+}
+
+// ------------------------------------------------------------------ icons
+
+function face(g: G, color: string): void {
+  shape(g, color, [E(0, 0, 36, 36)]);
+  fill(g, 'rgba(255,255,255,0.35)', E(-12, -18, 12, 7, -0.5));
+}
+
+function pointer(g: G): void {
+  shape(g, '#f6c9a0', [R(-6, -46, 13, 52, 6.5), E(-21, 8, 7, 12, -0.6), R(-16, -8, 34, 40, 12)]);
+  line(g, 'rgba(74,52,34,0.5)', 2, 8, -4, 8, 6);
+  shape(g, '#4db6e6', [R(-17, 28, 36, 13, 5)], 4);
+}
+
+function sparkle(g: G, x: number, y: number, r: number): void {
+  shape(g, '#ffe66d', [P(x, y - r, x + r * 0.28, y - r * 0.28, x + r, y, x + r * 0.28, y + r * 0.28,
+    x, y + r, x - r * 0.28, y + r * 0.28, x - r, y, x - r * 0.28, y - r * 0.28)], 3);
+}
+
+export const ART: Record<string, (g: G) => void> = {
+  '🦓': zebra,
+  '🦒': giraffe,
+  '🦁': lion,
+
+  '🧒': g => person(g, { skin: '#f2c79b', hair: '#7a4a22', shirt: '#ff8a5c', style: 'short' }),
+  '👧': g => person(g, { skin: '#f6d2ad', hair: '#e0a63b', shirt: '#f37ab0', style: 'long' }),
+  '👦': g => person(g, { skin: '#c98d5e', hair: '#2b2017', shirt: '#4db6e6', style: 'cap' }),
+  '👩': g => person(g, { skin: '#8d5a3b', hair: '#1f1612', shirt: '#7ccf7a', style: 'long' }),
+  '👨': g => person(g, { skin: '#f2c79b', hair: '#3b2a1c', shirt: '#f5c542', style: 'short', pants: '#6b5b4b' }),
+  '👵': g => person(g, { skin: '#f0cdb0', hair: '#dcdce2', shirt: '#b48ae0', style: 'bun' }),
+  '👩‍⚕️': g => person(g, { skin: '#e8b88e', hair: '#6b3f1e', shirt: '#ffffff', style: 'bun', pants: '#3aa6a6', vet: true }),
+
+  '🏠': g => {
+    shape(g, '#c98b4f', [R(-24, -4, 48, 36, 4)]);
+    line(g, '#a06a35', 2.5, -8, 0, -8, 30);
+    line(g, '#a06a35', 2.5, 8, 0, 8, 30);
+    clip(g, [R(-24, -4, 48, 36, 4)], () => fill(g, '#4f331a', R(-9, 8, 18, 34, 9)));
+    shape(g, '#d4573f', [P(-34, 0, 0, -34, 34, 0)]);
+    line(g, '#ee8a72', 3.5, -19, -9, -2, -26);
+  },
+  '🌾': g => {
+    shape(g, '#f2cf5b', [R(-26, -16, 52, 34, 8)]);
+    for (const x of [-18, -2, 14, 20, -22]) line(g, '#d9b040', 2, x, -8 + (x % 5), x + 6, 6 + (x % 7));
+    line(g, '#b9892d', 4.5, -10, -15, -10, 17);
+    line(g, '#b9892d', 4.5, 10, -15, 10, 17);
+  },
+  '🌿': g => {
+    line(g, INK, 7, -20, 26, 16, -26);
+    line(g, '#5c8a3a', 3.5, -20, 26, 16, -26);
+    const leaves: [number, number, number][] = [[-14, 6, -0.2], [4, 18, 0.9], [-4, -14, -1.0], [20, -6, 0.3], [18, -30, -0.8]];
+    shape(g, '#7ccf5a', leaves.map(([x, y, r]) => E(x, y, 13, 7, r)), 4);
+    for (const [x, y, r] of leaves) line(g, '#5aa83f', 1.8, x - 8 * Math.cos(r), y - 8 * Math.sin(r), x + 8 * Math.cos(r), y + 8 * Math.sin(r));
+  },
+  '🍖': g => {
+    g.rotate(-0.55);
+    shape(g, '#fffaf0', [R(10, -4, 30, 8, 4), E(41, -5, 6, 6), E(41, 5, 6, 6)], 4);
+    shape(g, '#c8553d', [E(-8, 0, 24, 18)]);
+    fill(g, '#e58a70', E(-14, -6, 9, 6, -0.3));
+  },
+  '🌳': g => {
+    shape(g, '#9b6a3c', [R(-6, 10, 12, 32, 3)]);
+    shape(g, '#5fb548', [E(-16, -6, 18, 16), E(16, -6, 18, 16), E(0, -24, 20, 18), E(0, 0, 20, 14)]);
+    fill(g, '#8fd96b', E(-8, -28, 7, 5, -0.4), E(-21, -10, 5, 4, -0.4), E(14, -14, 5, 4, -0.4));
+  },
+  '⛰️': g => {
+    shape(g, '#a9aeb8', [P(-34, 30, -26, -6, -8, -28, 12, -18, 30, 6, 36, 30)]);
+    fill(g, '#cdd2dc', P(-8, -28, 12, -18, 4, 2, -14, -4));
+    shape(g, '#8f95a1', [P(8, 30, 14, 12, 28, 10, 38, 30)], 4);
+  },
+  '💩': g => {
+    shape(g, '#8b5a2b', [E(0, 22, 24, 11), E(0, 8, 17, 10), E(1, -6, 10, 9), E(4, -16, 4, 5)]);
+    fill(g, '#a8703a', E(-8, 18, 8, 3), E(-5, 5, 6, 2.5));
+    fill(g, '#fff', E(-6, 10, 4, 4.5), E(7, 10, 4, 4.5));
+    fill(g, '#2a1d14', E(-5, 11, 2, 2.4), E(8, 11, 2, 2.4));
+  },
+  '❤️': g => {
+    shape(g, '#f0485a', [heartPath()], 6);
+    fill(g, 'rgba(255,255,255,0.55)', E(-15, -14, 7, 4.5, -0.6));
+  },
+  '💖': g => {
+    shape(g, '#ff7eb6', [heartPath()], 6);
+    fill(g, 'rgba(255,255,255,0.6)', E(-15, -14, 7, 4.5, -0.6));
+    sparkle(g, 30, -30, 12);
+  },
+  '💕': g => {
+    g.save();
+    g.translate(-14, 10);
+    g.scale(0.7, 0.7);
+    shape(g, '#ff7eb6', [heartPath()], 7);
+    g.restore();
+    g.translate(18, -16);
+    g.scale(0.5, 0.5);
+    shape(g, '#f0485a', [heartPath()], 9);
+  },
+  '⭐': g => {
+    shape(g, '#ffd23f', [starPath(0, 2, 40, 18)], 6);
+    fill(g, 'rgba(255,255,255,0.55)', E(-8, -12, 7, 4, -0.5));
+  },
+  '⛩️': g => {
+    shape(g, '#b5793f', [R(-40, -6, 13, 52, 3), R(27, -6, 13, 52, 3)]);
+    shape(g, '#e5533d', [R(-47, -42, 94, 32, 11)]);
+    fill(g, 'rgba(255,255,255,0.25)', R(-41, -38, 82, 8, 4));
+    word(g, 'ZOO', 0, -25, 25, '#fff');
+  },
+  '🥤': g => {
+    line(g, INK, 8, 4, -18, 13, -44);
+    line(g, '#4dc3ff', 4, 4, -18, 13, -44);
+    const cup = P(-16, -14, 16, -14, 11, 34, -11, 34);
+    shape(g, '#ff6b6b', [cup]);
+    clip(g, [cup], () => fill(g, '#fff', R(-20, 2, 40, 12, 0)));
+    shape(g, '#fff', [R(-19, -20, 38, 8, 3)], 4);
+  },
+  stand: g => {
+    shape(g, '#f6e1b5', [R(-34, -14, 68, 54, 5)]);
+    fill(g, '#d9a066', R(-34, 12, 68, 28, 5));
+    line(g, INK, 2.5, -34, 12, 34, 12);
+    const awning = P(-44, -10, -34, -38, 34, -38, 44, -10);
+    shape(g, '#fff', [awning]);
+    clip(g, [awning], () => {
+      for (let i = 0; i < 4; i++) fill(g, '#f0485a', P(-44 + i * 24, -8, -36 + i * 20, -40, -26 + i * 20, -40, -32 + i * 24, -8));
+    });
+    g.save();
+    g.translate(0, 2);
+    g.scale(0.42, 0.42);
+    ART['🥤'](g);
+    g.restore();
+  },
+  '🤩': g => {
+    face(g, '#ffd23f');
+    shape(g, '#ff8a00', [starPath(-14, -7, 11, 5), starPath(14, -7, 11, 5)], 2.5);
+    g.fillStyle = '#7a2e1d';
+    g.beginPath();
+    g.arc(0, 8, 16, 0, Math.PI);
+    g.closePath();
+    g.fill();
+    fill(g, '#ff8fa3', E(0, 19, 8, 4));
+  },
+  '🤢': g => {
+    face(g, '#9bd16b');
+    line(g, INK, 3.5, -20, -12, -8, -7);
+    line(g, INK, 3.5, 20, -12, 8, -7);
+    fill(g, '#2a1d14', E(-13, -3, 3, 3.5), E(13, -3, 3, 3.5));
+    line(g, INK, 4, -14, 16, -7, 11, 0, 16, 7, 11, 14, 16);
+  },
+  '😇': g => {
+    shape(g, '#fff', [E(-20, 12, 19, 11, 0.5), E(20, 12, 19, 11, -0.5), E(0, 14, 14, 16)]);
+    fill(g, '#2a1d14', E(-5, 12, 2, 2.6), E(5, 12, 2, 2.6));
+    g.lineWidth = 11;
+    g.strokeStyle = INK;
+    g.beginPath();
+    g.ellipse(0, -22, 20, 7, 0, 0, TAU);
+    g.stroke();
+    g.lineWidth = 6;
+    g.strokeStyle = '#f7c531';
+    g.stroke();
+  },
+  '❓': g => word(g, '?', 0, 4, 84, '#3d7dd8', 7),
+  '❔': g => word(g, '?', 0, 4, 84, '#a6adb8', 7),
+  '❗': g => word(g, '!', 0, 4, 84, '#e5484d', 7),
+  '✅': g => {
+    shape(g, '#3fb950', [E(0, 0, 36, 36)]);
+    line(g, '#fff', 10, -16, 2, -4, 14, 18, -12);
+  },
+  '❌': g => {
+    for (const [c, w] of [[INK, 23], ['#e5484d', 14]] as [string, number][]) {
+      line(g, c, w, -24, -24, 24, 24);
+      line(g, c, w, 24, -24, -24, 24);
+    }
+  },
+  '🚫': g => {
+    for (const [c, w] of [[INK, 19], ['#e5484d', 11]] as [string, number][]) {
+      g.strokeStyle = c;
+      g.lineWidth = w;
+      g.beginPath();
+      g.arc(0, 0, 30, 0, TAU);
+      g.stroke();
+      line(g, c, w, -21, -21, 21, 21);
+    }
+  },
+  '🔒': g => {
+    for (const [c, w] of [[INK, 14], ['#aab1bd', 7]] as [string, number][]) {
+      g.strokeStyle = c;
+      g.lineWidth = w;
+      g.lineCap = 'butt';
+      g.beginPath();
+      g.moveTo(-14, -4);
+      g.lineTo(-14, -14);
+      g.arc(0, -14, 14, Math.PI, 0);
+      g.lineTo(14, -4);
+      g.stroke();
+    }
+    shape(g, '#f7c531', [R(-24, -6, 48, 38, 8)]);
+    fill(g, INK, E(0, 9, 5, 5), R(-2.5, 10, 5, 13, 2));
+  },
+  '🔄': g => {
+    const a0 = -0.3 * Math.PI, a1 = 1.25 * Math.PI, r = 24;
+    for (const [c, w] of [[INK, 16], ['#3d9be9', 9]] as [string, number][]) {
+      g.strokeStyle = c;
+      g.lineWidth = w;
+      g.lineCap = 'round';
+      g.beginPath();
+      g.arc(0, 0, r, a0, a1);
+      g.stroke();
+    }
+    const px = r * Math.cos(a1), py = r * Math.sin(a1), tx = -Math.sin(a1), ty = Math.cos(a1);
+    const nx = Math.cos(a1), ny = Math.sin(a1);
+    shape(g, '#3d9be9', [P(px + tx * 18, py + ty * 18, px + nx * 15, py + ny * 15, px - nx * 15, py - ny * 15)], 5);
+  },
+  '⏭️': g => shape(g, '#ff9f1c', [P(-30, -24, -4, 0, -30, 24), P(-4, -24, 22, 0, -4, 24), R(24, -24, 9, 48, 3)]),
+  '✋': g => shape(g, '#f6c9a0', [R(-17, -30, 8.5, 34, 4), R(-8, -38, 8.5, 42, 4), R(1, -36, 8.5, 40, 4),
+    R(10, -28, 8.5, 32, 4), E(-25, 8, 6, 13, -0.7), R(-18, -6, 37, 42, 13)]),
+  '👆': pointer,
+  '👇': g => {
+    g.rotate(Math.PI);
+    pointer(g);
+  },
+  '💊': g => {
+    shape(g, '#fff', [E(0, 0, 32, 32)]);
+    fill(g, '#e5484d', R(-7, -21, 14, 42, 3), R(-21, -7, 42, 14, 3));
+  },
+  '✨': g => {
+    sparkle(g, -8, 4, 26);
+    sparkle(g, 24, -22, 13);
+    sparkle(g, 22, 24, 9);
+  },
+  '🎉': g => {
+    const colors = ['#f0485a', '#4db6e6', '#7ccf5a', '#b48ae0', '#ff9f1c', '#ff7eb6'];
+    for (let i = 0; i < 12; i++) {
+      const a = (i * TAU) / 12, r = i % 2 ? 40 : 30;
+      g.save();
+      g.translate(r * Math.cos(a), r * Math.sin(a));
+      g.rotate(a * 2.3);
+      fill(g, colors[i % colors.length], R(-5, -2.5, 10, 5, 2));
+      g.restore();
+    }
+    shape(g, '#ffd23f', [starPath(0, 1, 24, 11)], 5);
+  },
+  '🏆': g => {
+    for (const x of [-24, 24]) {
+      for (const [c, w] of [[INK, 11], ['#f7c531', 5]] as [string, number][]) {
+        g.strokeStyle = c;
+        g.lineWidth = w;
+        g.beginPath();
+        g.ellipse(x, -16, 9, 11, 0, 0, TAU);
+        g.stroke();
+      }
+    }
+    shape(g, '#ffd23f', [P(-22, -36, 22, -36, 14, 6, -14, 6), R(-5, 4, 10, 18, 2), R(-18, 20, 36, 12, 4)]);
+    fill(g, 'rgba(255,255,255,0.5)', R(-14, -30, 6, 24, 3));
+  },
+
+  // Scenery and build-bar pictures.
+  bush: g => {
+    shape(g, '#4f9d4a', [E(-18, 8, 20, 18), E(18, 8, 20, 18), E(0, -8, 22, 20)], 4);
+    fill(g, '#7cc96b', E(-8, -14, 8, 5, -0.4), E(-24, 0, 5, 4, -0.4), E(14, 0, 5, 4, -0.4));
+  },
+  tuft: g => {
+    line(g, '#7fc265', 6, -12, 20, -18, -2);
+    line(g, '#8fd175', 6, 0, 20, 0, -12);
+    line(g, '#7fc265', 6, 12, 20, 18, -2);
+  },
+  flower: g => {
+    line(g, '#6fb85a', 5, 0, 26, 0, 0);
+    for (let i = 0; i < 5; i++) fill(g, '#fff', E(12 * Math.cos((i * TAU) / 5 - 1.57), -6 + 12 * Math.sin((i * TAU) / 5 - 1.57), 8, 8));
+    fill(g, '#ffd23f', E(0, -6, 6, 6));
+  },
+  bowl: g => {
+    shape(g, '#5b9be0', [P(-30, -4, 30, -4, 20, 22, -20, 22)]);
+    shape(g, '#9ccaf7', [E(0, -4, 30, 8)], 4);
+    fill(g, '#3f78b8', E(0, -3, 23, 4.5));
+  },
+  'hab:grass': g => {
+    shape(g, '#6fc24f', [R(-30, -30, 60, 60, 13)], 9);
+    g.strokeStyle = '#c98b4f';
+    g.lineWidth = 4;
+    g.beginPath();
+    R(-30, -30, 60, 60, 13)(g);
+    g.stroke();
+    fill(g, '#8fd96b', E(-10, -8, 9, 5), E(12, 12, 8, 4));
+  },
+  path: g => {
+    shape(g, '#ecd9a6', [R(-30, -30, 60, 60, 10)]);
+    fill(g, '#d2b983', E(-12, -10, 5, 4), E(10, -14, 4, 3), E(14, 10, 6, 4), E(-10, 14, 4, 3), E(0, 0, 3, 3));
+  },
+};

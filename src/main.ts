@@ -169,7 +169,7 @@ function tapTile(tx: number, ty: number): void {
     } else if (scoop(s, h.id, tx - h.x, ty - h.y)) {
       fx(tx, ty, '✨');
     } else if (tx === h.x && ty === h.y + 3 && refill(s, h.id)) {
-      fx(tx, ty, '😋');
+      fx(tx, ty, '💕');
     } else {
       v.selected = v.selected === h.id ? null : h.id;
     }
@@ -336,7 +336,10 @@ window.addEventListener('resize', resize);
 setInterval(saveGame, 10000);
 
 // A small handle for smoke tests.
-(window as unknown as { __zoo: unknown }).__zoo = { get state() { return s; }, view: v, layout: () => layout(s, v) };
+(window as unknown as { __zoo: unknown }).__zoo = {
+  get state() { return s; }, view: v, layout: () => layout(s, v),
+  sim: { placeHabitat, addAnimal, setFood, addItem, placeStand, setPath, callVet, step },
+};
 
 resize();
 requestAnimationFrame(frame);
