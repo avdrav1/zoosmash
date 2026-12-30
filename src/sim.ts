@@ -26,6 +26,7 @@ export interface Habitat {
   poops: { x: number; y: number }[]; // offsets inside the habitat
   poopT: number;
   loveT: number; // seconds two animals have both held three hearts
+  name: string; // set by the player; empty until named
   hits: number; // wrecking-ball hits taken
   hitT: number; // seconds until the cracks mend
 }
@@ -270,8 +271,16 @@ export function reachableHabitats(s: State): Habitat[] {
 export function placeHabitat(s: State, x: number, y: number, biome: Biome): number {
   if (!unlocked(s, BIOMES[biome].unlock) || !canPlaceHabitat(s, x, y)) return 0;
   const id = s.nextId++;
-  s.habitats.push({ id, x, y, biome, animals: [], food: null, bowl: 0, items: [], poops: [], poopT: 0, loveT: 0, hits: 0, hitT: 0 });
+  s.habitats.push({ id, x, y, biome, animals: [], food: null, bowl: 0, items: [], poops: [], poopT: 0, loveT: 0, name: '', hits: 0, hitT: 0 });
   return id;
+}
+
+/** Names a habitat. Extra spaces are trimmed and long names are cut to fit the sign. */
+export function renameHabitat(s: State, id: number, name: string): boolean {
+  const h = s.habitats.find(h => h.id === id);
+  if (!h) return false;
+  h.name = name.replace(/\s+/g, ' ').trim().slice(0, T.nameMax).trim();
+  return true;
 }
 
 export function moveHabitat(s: State, id: number, x: number, y: number): boolean {
@@ -758,6 +767,7 @@ export function importSave(raw: string): State | null {
     for (const h of s.habitats) {
       h.loveT = h.loveT ?? 0;
       h.hits = h.hits ?? 0;
+      h.name = h.name ?? '';
       h.hitT = h.hitT ?? 0;
     }
     if (data.version === 1) s.seenStars = s.stars; // no fanfare for unlocks already earned

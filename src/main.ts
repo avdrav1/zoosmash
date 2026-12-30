@@ -1,16 +1,17 @@
 // Entry point: game loop, touch input, saving, sound, and the first-minute guide.
 
-import { T, GATE, SPECIES } from './data';
+import { T, GATE, SPECIES, NAMES } from './data';
 import type { Biome, FoodId, ItemId, SpeciesId, DecorId } from './data';
 import {
   newState, step, exportSave, importSave, habitatAt, canPlaceHabitat, placeHabitat, moveHabitat,
   setPath, placeStand, placeDecor, addAnimal, setFood, refill, addItem, scoop, callVet, smashAt, skipGoal,
-  reachableHabitats, key, bounds, catchMonkey,
+  reachableHabitats, key, bounds, catchMonkey, renameHabitat,
 } from './sim';
 import type { State } from './sim';
 import { draw, layout, setDpr, catOf } from './view';
 import type { View, Layout, Box } from './view';
 import { play, unlockAudio } from './audio';
+import { ART } from './art';
 
 const SAVE_KEY = 'zoosmash.save';
 const canvas = document.getElementById('game') as HTMLCanvasElement;
@@ -139,6 +140,7 @@ function uiHit(L: Layout, x: number, y: number): string | null {
     if (inside(L.journal.reset, x, y)) return 'reset';
     return inside(L.journal.box, x, y) ? 'journal' : 'close'; // a tap outside closes it
   }
+  if (inside(L.nameBtn, x, y) && s.habitats.some(h => h.id === v.selected)) return 'name';
   for (const b of L.tray) if (inside(b, x, y)) return 'tray:' + b.id;
   if (inside(L.trayBox, x, y)) return 'tray';
   for (const b of L.bar) if (inside(b, x, y)) return 'bar:' + b.id;
@@ -150,6 +152,79 @@ function uiHit(L: Layout, x: number, y: number): string | null {
 
 function fx(tx: number, ty: number, icon: string): void {
   s.fx.push({ x: tx, y: ty, icon, t: 1.2 });
+}
+
+/**
+ * The naming box: a text field, a dice button for a random name, and a save
+ * button. It is ordinary HTML over the canvas so the device keyboard works.
+ * Typing is optional; the dice names a habitat with one finger.
+ */
+function openNaming(habId: number): void {
+  const h = s.habitats.find(h => h.id === habId);
+  if (!h || document.getElementById('naming')) return;
+  const ink = '#4a3422';
+  const back = document.createElement('div');
+  back.id = 'naming';
+  back.style.cssText = 'position:fixed;inset:0;background:rgba(40,30,20,.55);display:flex;align-items:flex-start;'
+    + 'justify-content:center;padding-top:14vh;z-index:10';
+  const box = document.createElement('div');
+  box.style.cssText = `background:#f6e6c8;border:3px solid ${ink};border-radius:18px;padding:14px;display:flex;gap:10px;`
+    + 'align-items:center;box-shadow:0 6px 0 rgba(60,40,20,.3)';
+  const input = document.createElement('input');
+  input.type = 'text';
+  input.maxLength = T.nameMax;
+  input.value = h.name;
+  input.placeholder = 'Name';
+  input.autocomplete = 'off';
+  input.setAttribute('aria-label', 'Habitat name');
+  input.style.cssText = `font:800 24px ui-rounded,"Arial Rounded MT Bold",system-ui,sans-serif;color:${ink};`
+    + `width:min(48vw,250px);height:58px;box-sizing:border-box;padding:0 14px;border:3px solid ${ink};border-radius:14px;`
+    + 'background:#fffdf5;outline:none';
+  const button = (icon: string, text: string): HTMLButtonElement => {
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.setAttribute('aria-label', text);
+    b.style.cssText = `width:58px;height:58px;flex:none;padding:0;border:3px solid ${ink};border-radius:14px;`
+      + 'background:#fff9ea;cursor:pointer';
+    const c = document.createElement('canvas');
+    c.width = c.height = 96;
+    c.style.cssText = 'width:44px;height:44px;display:block;margin:auto';
+    const g = c.getContext('2d')!;
+    g.translate(48, 48);
+    g.scale(0.9, 0.9);
+    ART[icon]?.(g);
+    b.appendChild(c);
+    return b;
+  };
+  const dice = button('dice', 'Random name'), ok = button('✅', 'Save name');
+  const close = (save: boolean): void => {
+    if (save) {
+      renameHabitat(s, habId, input.value);
+      saveGame();
+      sfx('animal');
+    }
+    back.remove();
+  };
+  dice.onclick = () => {
+    let pick = input.value;
+    while (pick === input.value) pick = NAMES[Math.floor(Math.random() * NAMES.length)];
+    input.value = pick;
+    sfx('tap');
+  };
+  ok.onclick = () => close(true);
+  input.onkeydown = e => {
+    if (e.key === 'Enter') close(true);
+    else if (e.key === 'Escape') close(false);
+  };
+  back.onpointerdown = e => {
+    if (e.target === back) close(false); // a tap outside cancels
+  };
+  box.append(input, dice, ok);
+  back.appendChild(box);
+  document.body.appendChild(back);
+  // With a mouse, start typing at once. On touch, wait for a tap so the
+  // keyboard does not cover the dice for a child who only wants to roll.
+  if (window.matchMedia?.('(pointer: fine)').matches) input.focus();
 }
 
 function uiTap(L: Layout, id: string): void {
@@ -167,6 +242,8 @@ function uiTap(L: Layout, id: string): void {
     } else {
       v.resetArmed = 3; // a second tap within three seconds starts a new zoo
     }
+  } else if (id === 'name') {
+    if (v.selected != null) openNaming(v.selected);
   } else if (id === 'book') {
     v.journal = true;
   } else if (id === 'sound') {

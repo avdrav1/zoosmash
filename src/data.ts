@@ -45,6 +45,8 @@ export const T = {
   babyGrow: 300, // seconds a baby stays small
   itemMax: 2, // toys per habitat
 
+  nameMax: 14, // letters in a habitat name
+
   smashHits: 3, // hits to knock down a habitat
   smashReset: 4, // seconds before a cracked habitat mends
   decorRange: 2, // tiles from a habitat's edge within which a decoration counts
@@ -67,6 +69,13 @@ export const PLOTS = [
   { stars: 25, x0: 5, y0: 14, x1: 24, y1: 29 },
   { stars: 45, x0: 0, y0: 8, x1: 29, y1: 29 },
   { stars: 70, x0: 0, y0: 0, x1: 29, y1: 29 },
+];
+
+/** Names the dice button offers, so a habitat can be named without typing. */
+export const NAMES = [
+  'Stripe Town', 'Sunny Hill', 'Splash Bay', 'Snack Shack', 'Cozy Corner', 'Wild Woods', 'Roar Rock',
+  'Tall Tales', 'Happy Hollow', 'Mud Club', 'Zoomies', 'Cloud Nine', 'Wiggle Park', 'Pebble Beach',
+  'Banana Bend', 'The Den', 'Nap Nook', 'Tumble Yard', 'Bubble Cove', 'Star Meadow',
 ];
 
 /** The entrance gate. It counts as a path tile and cannot be built on. */

@@ -2,7 +2,7 @@ import { describe, it, expect } from 'vitest';
 import { T, GATE, GOALS } from '../src/data';
 import {
   newState, step, placeHabitat, moveHabitat, setPath, placeStand, addAnimal, setFood, refill,
-  addItem, scoop, callVet, smashAt, placeDecor, boosted, hearts, baseHearts, exportSave, importSave, reachableHabitats,
+  addItem, scoop, callVet, smashAt, placeDecor, boosted, renameHabitat, hearts, baseHearts, exportSave, importSave, reachableHabitats,
   goalProgress, skipGoal, canPlaceHabitat, bounds, isBaby, catchMonkey,
 } from '../src/sim';
 import { SPECIES } from '../src/data';
@@ -392,13 +392,14 @@ describe('save migration', () => {
     const old = JSON.parse(exportSave(s));
     old.version = 1;
     for (const k of ['journal', 'event', 'eventT', 'events', 'seenStars', 'muted', 'decor']) delete old.state[k];
-    for (const h of old.state.habitats) for (const k of ['loveT', 'hits', 'hitT']) delete h[k];
+    for (const h of old.state.habitats) for (const k of ['loveT', 'hits', 'hitT', 'name']) delete h[k];
     const loaded = importSave(JSON.stringify(old))!;
     expect(loaded.habitats.length).toBe(1);
     expect(loaded.habitats[0].loveT).toBe(0);
     expect(loaded.journal).toEqual([]);
     expect(loaded.decor).toEqual([]);
     expect(loaded.habitats[0].hits).toBe(0);
+    expect(loaded.habitats[0].name).toBe('');
     expect(loaded.stars).toBe(s.stars);
     step(loaded); // still runs
     expect(importSave('{"version":99,"state":{"habitats":[],"stars":0}}')).toBeNull();
@@ -462,5 +463,25 @@ describe('decorations', () => {
     expect(plain.s.wows).toBeGreaterThan(0);
     expect(fancy.s.wows).toBe(plain.s.wows);
     expect(fancy.s.stars).toBe(plain.s.stars * 2);
+  });
+});
+
+describe('habitat names', () => {
+  it('starts unnamed, then keeps a tidy name through a save', () => {
+    const { s, id, h } = zebraZoo();
+    expect(h.name).toBe('');
+    expect(renameHabitat(s, id, '  Stripe   Town  ')).toBe(true);
+    expect(h.name).toBe('Stripe Town');
+    expect(importSave(exportSave(s))!.habitats[0].name).toBe('Stripe Town');
+    expect(renameHabitat(s, 9999, 'Nope')).toBe(false);
+  });
+
+  it('cuts long names to fit the sign and allows clearing', () => {
+    const { s, id, h } = zebraZoo();
+    renameHabitat(s, id, 'The Extremely Long Zebra Palace');
+    expect(h.name.length).toBeLessThanOrEqual(T.nameMax);
+    expect(h.name).toBe('The Extremely');
+    renameHabitat(s, id, '   ');
+    expect(h.name).toBe('');
   });
 });

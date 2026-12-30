@@ -51,6 +51,8 @@ export interface Layout {
   goal: Btn;
   skip: Btn | null;
   event: Box | null;
+  panel: Box | null; // needs panel for the selected habitat
+  nameBtn: Btn | null; // name tag under the panel
   journal: { box: Box; close: Btn; reset: Btn; cards: (Box & { id: SpeciesId })[] } | null;
 }
 
@@ -257,6 +259,14 @@ export function layout(s: State, v: View): Layout {
     : null;
   const event: Box | null = s.event ? { x: goal.x, y: goal.y + goal.h + 10, w: goal.w, h: 44 } : null;
 
+  const pu = Math.max(1, u);
+  const panel: Box | null = v.selected != null && !v.journal
+    ? { x: (v.w - 330 * pu) / 2, y: v.w < 900 ? goal.y + goal.h + 8 : 8, w: 330 * pu, h: 64 * pu }
+    : null;
+  const nameBtn: Btn | null = panel
+    ? { id: 'name', icon: 'pencil', x: panel.x, y: panel.y + panel.h + 8, w: panel.w, h: Math.max(48, 46 * pu) }
+    : null;
+
   let journal: Layout['journal'] = null;
   if (v.journal) {
     const bw = Math.min(v.w - 16, 980), bh = Math.min(v.h - 16, 720);
@@ -274,7 +284,7 @@ export function layout(s: State, v: View): Layout {
       })),
     };
   }
-  return { bar, tray, trayBox, barTop, star, book, sound, goal, skip, event, journal };
+  return { bar, tray, trayBox, barTop, star, book, sound, goal, skip, event, panel, nameBtn, journal };
 }
 
 // ------------------------------------------------------------------ draw
@@ -389,6 +399,26 @@ function drawHabitat(ctx: CanvasRenderingContext2D, s: State, v: View, h: Habita
     if (boosted(s, h)) sprite(ctx, '✨', x + w / 2 + t * 0.85, y + t * 0.32, t * 0.36);
   }
 
+  // Name sign on the front fence.
+  if (h.name) {
+    setFont(ctx, t * 0.24);
+    const sw = Math.min(w - t * 0.9, ctx.measureText(h.name).width + t * 0.4), sh = t * 0.4;
+    const sx2 = x + (w - sw) / 2, sy2 = y + w - sh * 0.62;
+    rr(ctx, sx2, sy2 + 3, sw, sh, sh * 0.3);
+    ctx.fillStyle = 'rgba(60,40,20,0.3)';
+    ctx.fill();
+    rr(ctx, sx2, sy2, sw, sh, sh * 0.3);
+    ctx.fillStyle = '#f3d9a8';
+    ctx.fill();
+    ctx.lineWidth = 2.5;
+    ctx.strokeStyle = INK;
+    ctx.stroke();
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillStyle = INK;
+    ctx.fillText(h.name, x + w / 2, sy2 + sh / 2 + 1, sw - t * 0.2);
+  }
+
   // Cracks from the wrecking ball.
   if (h.hits > 0) {
     ctx.strokeStyle = INK;
@@ -410,11 +440,10 @@ function drawHabitat(ctx: CanvasRenderingContext2D, s: State, v: View, h: Habita
 }
 
 function drawPanel(ctx: CanvasRenderingContext2D, v: View, L: Layout, h: Habitat): void {
+  if (!L.panel) return;
   const u = Math.max(1, v.u);
-  const w = 330 * u, ht = 64 * u;
-  const x = (v.w - w) / 2;
-  const y = v.w < 900 ? L.goal.y + L.goal.h + 8 : 8;
-  card(ctx, { x, y, w, h: ht });
+  const { x, y, w, h: ht } = L.panel;
+  card(ctx, L.panel);
   const cy = y + ht / 2;
   const first = h.animals[0];
   if (!first) {
@@ -730,6 +759,14 @@ export function draw(ctx: CanvasRenderingContext2D, s: State, v: View, L: Layout
 
   const sel = s.habitats.find(h => h.id === v.selected);
   if (sel) drawPanel(ctx, v, L, sel);
+  if (sel && L.nameBtn) {
+    const nb = L.nameBtn;
+    card(ctx, nb);
+    sprite(ctx, 'pencil', nb.x + 28, nb.y + nb.h / 2, 26);
+    ctx.globalAlpha = sel.name ? 1 : 0.4;
+    label(ctx, sel.name || 'Name', nb.x + nb.w / 2, nb.y + nb.h / 2 + 1, 20, 'center');
+    ctx.globalAlpha = 1;
+  }
 
   // Build bar: a wooden shelf of buttons, with a tray above it for the open group.
   if (L.trayBox) {

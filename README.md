@@ -27,6 +27,7 @@ This build covers milestones 1 to 8 of the build prompt, except offline support.
 
 - Four biomes (grass, sand, ice, water) and thirteen species, unlocked by lifetime stars.
 - The smash tool: a wrecking ball that knocks down paths, stands, and decorations in one hit and a habitat in three.
+- Habitat names: tap a habitat, tap its name tag, then type a name (up to 14 letters) or roll the dice for a random one. The name shows on a sign on the fence.
 - Six decorations. One within two tiles of a habitat doubles the stars from its wows.
 - Three needs per animal, hearts, food bowls, poop, sickness, death, and the Vet.
 - Paths, visitors with wow / thirsty / lost bubbles, drink stands.
@@ -51,6 +52,7 @@ This build covers milestones 1 to 8 of the build prompt, except offline support.
 - New goal cards are added at the end of the list, because saves store the card's position.
 - The new-zoo button is inside the journal and needs a second tap.
 - The zoo pauses while the journal is open.
+- Naming is the one place the game accepts typing, and it is optional: the dice names a habitat with one tap. Names stay on the device.
 
 ## Not built
 
