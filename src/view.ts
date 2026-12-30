@@ -48,6 +48,8 @@ export interface Layout {
   star: Btn;
   book: Btn;
   sound: Btn;
+  zoomIn: Btn;
+  zoomOut: Btn;
   goal: Btn;
   skip: Btn | null;
   event: Box | null;
@@ -252,6 +254,8 @@ export function layout(s: State, v: View): Layout {
   const star: Btn = { id: 'star', icon: '⭐', x: 8, y: 8, w: Math.max(104, 104 * u), h: b48 };
   const book: Btn = { id: 'book', icon: 'book', x: 8, y: star.y + star.h + 8, w: b48, h: b48 };
   const sound: Btn = { id: 'sound', icon: s.muted ? 'mute' : 'sound', x: book.x + b48 + 8, y: book.y, w: b48, h: b48 };
+  const zoomIn: Btn = { id: 'zoomIn', icon: 'zoomIn', x: book.x, y: book.y + b48 + 8, w: b48, h: b48 };
+  const zoomOut: Btn = { id: 'zoomOut', icon: 'zoomOut', x: sound.x, y: zoomIn.y, w: b48, h: b48 };
   const gw = Math.max(190, 190 * u);
   const goal: Btn = { id: 'goal', icon: '', x: v.w - gw - 8, y: 8, w: gw, h: b48 + 12 };
   const skip: Btn | null = s.goal < GOALS.length
@@ -284,7 +288,7 @@ export function layout(s: State, v: View): Layout {
       })),
     };
   }
-  return { bar, tray, trayBox, barTop, star, book, sound, goal, skip, event, panel, nameBtn, journal };
+  return { bar, tray, trayBox, barTop, star, book, sound, zoomIn, zoomOut, goal, skip, event, panel, nameBtn, journal };
 }
 
 // ------------------------------------------------------------------ draw
@@ -571,18 +575,27 @@ function drawJournal(ctx: CanvasRenderingContext2D, s: State, v: View, J: NonNul
   }
 }
 
+/** Sprites are cached at a few tile sizes; the world is scaled down from the next one up. */
+const cacheTile = (tile: number): number => Math.min(128, Math.max(32, Math.ceil(tile / 16) * 16));
+
 export function draw(ctx: CanvasRenderingContext2D, s: State, v: View, L: Layout): void {
-  const t = v.tile, ox = v.camX, oy = v.camY, b = bounds(s);
+  // Zoom: the world is drawn at a cached tile size and scaled by k to the real one,
+  // so zooming is smooth and never re-renders the art.
+  const t = cacheTile(v.tile), k = v.tile / t;
+  const ox = v.camX / k, oy = v.camY / k, b = bounds(s);
+  const W = v.w / k, H = v.h / k;
+  const wv: View = { ...v, tile: t, camX: ox, camY: oy };
   ctx.fillStyle = '#7fb46a';
   ctx.fillRect(-20, -20, v.w + 40, v.h + 40);
 
   // The world shakes for a moment after a smash; the interface stays still.
   ctx.save();
   if (v.shake > 0) ctx.translate((Math.random() - 0.5) * 14 * Math.min(1, v.shake * 4), (Math.random() - 0.5) * 14 * Math.min(1, v.shake * 4));
+  ctx.scale(k, k);
 
   // Only tiles on screen are drawn.
-  const vx0 = Math.max(b.x0, Math.floor(-ox / t) - 1), vx1 = Math.min(b.x1, Math.ceil((v.w - ox) / t) + 1);
-  const vy0 = Math.max(b.y0, Math.floor(-oy / t) - 1), vy1 = Math.min(b.y1, Math.ceil((v.h - oy) / t) + 1);
+  const vx0 = Math.max(b.x0, Math.floor(-ox / t) - 1), vx1 = Math.min(b.x1, Math.ceil((W - ox) / t) + 1);
+  const vy0 = Math.max(b.y0, Math.floor(-oy / t) - 1), vy1 = Math.min(b.y1, Math.ceil((H - oy) / t) + 1);
 
   // Checkered lawn with scattered tufts and flowers on empty tiles.
   for (let ty = vy0; ty <= vy1; ty++) {
@@ -645,7 +658,7 @@ export function draw(ctx: CanvasRenderingContext2D, s: State, v: View, L: Layout
     sprite(ctx, DECOR[d.kind].icon, cx, cy, t * 0.82);
   }
 
-  for (const h of s.habitats) if (!v.drag || v.drag.habId !== h.id) drawHabitat(ctx, s, v, h);
+  for (const h of s.habitats) if (!v.drag || v.drag.habId !== h.id) drawHabitat(ctx, s, wv, h);
 
   // Visitors with thought bubbles.
   const bubble = (px: number, py: number, icon: string): void => {
@@ -708,12 +721,25 @@ export function draw(ctx: CanvasRenderingContext2D, s: State, v: View, L: Layout
     const h = s.habitats.find(h => h.id === v.drag!.habId);
     if (h) {
       ctx.globalAlpha = 0.75;
-      drawHabitat(ctx, s, v, h, true);
+      drawHabitat(ctx, s, wv, h, true);
       ctx.globalAlpha = 1;
       ctx.fillStyle = v.drag.ok ? 'rgba(46,158,68,0.25)' : 'rgba(217,83,79,0.4)';
       ctx.fillRect(ox + v.drag.x * t, oy + v.drag.y * t, T.habSize * t, T.habSize * t);
     }
   }
+
+  // Smash effects: flying debris and the ball itself.
+  for (const p of v.parts) {
+    ctx.globalAlpha = Math.min(1, p.t * 3);
+    ctx.fillStyle = p.c;
+    ctx.fillRect(ox + (p.x + 0.5 - p.r) * t, oy + (p.y + 0.5 - p.r) * t, p.r * 2 * t, p.r * 2 * t);
+  }
+  ctx.globalAlpha = 1;
+  if (v.ball) {
+    const k = v.ball.t / 0.25; // 1 at impact, 0 when gone
+    sprite(ctx, 'smash', ox + (v.ball.x + 0.5) * t, oy + (v.ball.y + 0.5 - (1 - k) * 0.6) * t, t * 1.1, Math.min(1, k * 2));
+  }
+  ctx.restore();
 
   // Rain: a cool tint and falling streaks.
   if (s.event?.kind === 'rain') {
@@ -731,24 +757,11 @@ export function draw(ctx: CanvasRenderingContext2D, s: State, v: View, L: Layout
     ctx.stroke();
   }
 
-  // Smash effects: flying debris and the ball itself.
-  for (const p of v.parts) {
-    ctx.globalAlpha = Math.min(1, p.t * 3);
-    ctx.fillStyle = p.c;
-    ctx.fillRect(ox + (p.x + 0.5 - p.r) * t, oy + (p.y + 0.5 - p.r) * t, p.r * 2 * t, p.r * 2 * t);
-  }
-  ctx.globalAlpha = 1;
-  if (v.ball) {
-    const k = v.ball.t / 0.25; // 1 at impact, 0 when gone
-    sprite(ctx, 'smash', ox + (v.ball.x + 0.5) * t, oy + (v.ball.y + 0.5 - (1 - k) * 0.6) * t, t * 1.1, Math.min(1, k * 2));
-  }
-  ctx.restore();
-
   // ---- interface
   card(ctx, L.star);
   sprite(ctx, '⭐', L.star.x + L.star.h / 2, L.star.y + L.star.h / 2, L.star.h * 0.62);
   label(ctx, String(s.stars), L.star.x + L.star.h, L.star.y + L.star.h / 2 + 1, L.star.h * 0.52);
-  for (const bt of [L.book, L.sound]) {
+  for (const bt of [L.book, L.sound, L.zoomIn, L.zoomOut]) {
     card(ctx, bt);
     sprite(ctx, bt.icon, bt.x + bt.w / 2, bt.y + bt.h / 2, bt.w * 0.55);
   }

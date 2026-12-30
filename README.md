@@ -29,6 +29,7 @@ This build covers milestones 1 to 8 of the build prompt, except offline support.
 - The smash tool: a wrecking ball that knocks down paths, stands, and decorations in one hit and a habitat in three.
 - Habitat names: tap a habitat, tap its name tag, then type a name (up to 14 letters) or roll the dice for a random one. The name shows on a sign on the fence.
 - A zookeeper arrives once the zoo has three habitats and scoops poop on her own. She stays even if the zoo later drops below three.
+- Zoom: pinch with two fingers, scroll with a mouse or trackpad, or use the plus and minus buttons. Zoom keeps the spot under the fingers in place. It goes out until the whole zoo fits and in to 1.75 times normal, and zooms out to show new land when a plot unlocks.
 - Six decorations. One within two tiles of a habitat doubles the stars from its wows.
 - Three needs per animal, hearts, food bowls, poop, sickness, death, and the Vet.
 - Paths, visitors with wow / thirsty / lost bubbles, drink stands.

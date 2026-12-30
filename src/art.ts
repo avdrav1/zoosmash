@@ -994,3 +994,17 @@ Object.assign(ART, {
     person(g, { skin: '#c98d5e', hair: '#2b2017', shirt: '#3f9a57', style: 'cap', pants: '#6b5b4b' });
   },
 });
+
+// Zoom buttons: a magnifying glass with a plus or a minus.
+function magnifier(g: G, plus: boolean): void {
+  line(g, INK, 12, 12, 12, 32, 32);
+  line(g, '#b5793f', 6, 12, 12, 32, 32);
+  shape(g, '#d8efff', [E(-8, -8, 25, 25)], 7);
+  line(g, INK, 6.5, -20, -8, 4, -8);
+  if (plus) line(g, INK, 6.5, -8, -20, -8, 4);
+}
+
+Object.assign(ART, {
+  zoomIn: (g: G) => magnifier(g, true),
+  zoomOut: (g: G) => magnifier(g, false),
+});

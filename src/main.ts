@@ -56,6 +56,27 @@ hot?.ready?.((d: { save?: string } | undefined) => {
 
 // ------------------------------------------------------------------ screen
 
+let base = 0; // tile size at normal zoom for this screen
+
+const clamp = (n: number, lo: number, hi: number): number => Math.min(hi, Math.max(lo, n));
+
+/** Zoom out as far as fitting the whole zoo on screen; zoom in to 1.75 times normal. */
+function zoomLimits(L: Layout): { min: number; max: number } {
+  const b = bounds(s);
+  const fit = Math.min(v.w / (b.x1 - b.x0 + 3), L.barTop / (b.y1 - b.y0 + 3));
+  return { min: Math.min(base, Math.max(16, fit)), max: base * 1.75 };
+}
+
+/** Changes the tile size while keeping the spot under (ax, ay) where it is. */
+function zoomTo(tile: number, ax: number, ay: number): void {
+  const L = layout(s, v), lim = zoomLimits(L);
+  const wx = (ax - v.camX) / v.tile, wy = (ay - v.camY) / v.tile;
+  v.tile = clamp(tile, lim.min, lim.max);
+  v.camX = ax - wx * v.tile;
+  v.camY = ay - wy * v.tile;
+  clampCam(L);
+}
+
 function clampCam(L: Layout): void {
   const b = bounds(s), t = v.tile;
   v.camX = Math.min(v.w / 2 - b.x0 * t, Math.max(v.w / 2 - (b.x1 + 1) * t, v.camX));
@@ -80,7 +101,11 @@ function resize(): void {
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
   setDpr(dpr);
   v.u = Math.min(1.6, Math.max(0.6, Math.min(v.w / 1024, v.h / 768)));
-  v.tile = Math.max(40, Math.round(64 * v.u));
+  // Keep the current zoom level across a rotation or window resize.
+  const was = base;
+  base = Math.max(40, Math.round(64 * v.u));
+  const lim = zoomLimits(layout(s, v));
+  v.tile = clamp(was ? v.tile * (base / was) : base, lim.min, lim.max);
   center();
 }
 
@@ -146,7 +171,7 @@ function uiHit(L: Layout, x: number, y: number): string | null {
   for (const b of L.bar) if (inside(b, x, y)) return 'bar:' + b.id;
   if (y >= L.barTop) return 'bar';
   if (inside(L.skip, x, y)) return 'skip';
-  for (const b of [L.goal, L.book, L.sound, L.star]) if (inside(b, x, y)) return b.id;
+  for (const b of [L.goal, L.book, L.sound, L.zoomIn, L.zoomOut, L.star]) if (inside(b, x, y)) return b.id;
   return null;
 }
 
@@ -237,13 +262,16 @@ function uiTap(L: Layout, id: string): void {
       const muted = s.muted;
       s = newState((Date.now() | 0) || 1);
       s.muted = muted;
-      Object.assign(v, { selected: null, tool: 'hand', cat: null, journal: false, resetArmed: 0 });
+      Object.assign(v, { selected: null, tool: 'hand', cat: null, journal: false, resetArmed: 0, tile: base });
       center();
     } else {
       v.resetArmed = 3; // a second tap within three seconds starts a new zoo
     }
   } else if (id === 'name') {
     if (v.selected != null) openNaming(v.selected);
+  } else if (id === 'zoomIn' || id === 'zoomOut') {
+    zoomTo(v.tile * (id === 'zoomIn' ? 1.3 : 1 / 1.3), v.w / 2, L.barTop / 2);
+    return;
   } else if (id === 'book') {
     v.journal = true;
   } else if (id === 'sound') {
@@ -388,7 +416,7 @@ interface Ptr {
 }
 let ptr: Ptr | null = null;
 
-const pos = (e: PointerEvent) => {
+const pos = (e: MouseEvent) => {
   const r = canvas.getBoundingClientRect();
   return { x: e.clientX - r.left, y: e.clientY - r.top };
 };
@@ -406,8 +434,39 @@ function paintTo(tx: number, ty: number): void {
   ptr.lastY = ty;
 }
 
+// Two fingers pinch to zoom and drag to pan. After a pinch, input is ignored
+// until every finger lifts, so letting go never places or smashes anything.
+const touches = new Map<number, { x: number; y: number }>();
+let pinch: { d: number; tile: number; wx: number; wy: number } | null = null;
+let swallow = false;
+
+const pinchPoints = () => {
+  const [a, b] = [...touches.values()];
+  return { mx: (a.x + b.x) / 2, my: (a.y + b.y) / 2, d: Math.max(20, Math.hypot(a.x - b.x, a.y - b.y)) };
+};
+
+canvas.addEventListener('wheel', e => {
+  e.preventDefault();
+  if (v.journal) return;
+  const p = pos(e);
+  if (uiHit(layout(s, v), p.x, p.y)) return;
+  // A trackpad pinch arrives as a wheel event with ctrlKey and small deltas.
+  const delta = e.deltaY * (e.deltaMode === 1 ? 16 : 1);
+  zoomTo(v.tile * Math.exp(-delta * (e.ctrlKey ? 0.01 : 0.0015)), p.x, p.y);
+}, { passive: false });
+
 canvas.addEventListener('pointerdown', e => {
   unlockAudio();
+  touches.set(e.pointerId, pos(e));
+  if (touches.size === 2 && !v.journal) {
+    ptr = null;
+    v.drag = null;
+    const { mx, my, d } = pinchPoints();
+    pinch = { d, tile: v.tile, wx: (mx - v.camX) / v.tile, wy: (my - v.camY) / v.tile };
+    swallow = true;
+    return;
+  }
+  if (swallow || touches.size > 1) return;
   if (ptr) return;
   try {
     canvas.setPointerCapture(e.pointerId);
@@ -435,6 +494,16 @@ canvas.addEventListener('pointerdown', e => {
 });
 
 canvas.addEventListener('pointermove', e => {
+  if (touches.has(e.pointerId)) touches.set(e.pointerId, pos(e));
+  if (pinch && touches.size >= 2) {
+    const { mx, my, d } = pinchPoints();
+    const L = layout(s, v), lim = zoomLimits(L);
+    v.tile = clamp(pinch.tile * (d / pinch.d), lim.min, lim.max);
+    v.camX = mx - pinch.wx * v.tile;
+    v.camY = my - pinch.wy * v.tile;
+    clampCam(L);
+    return;
+  }
   if (!ptr || e.pointerId !== ptr.id || ptr.ui) return;
   const p = pos(e), [tx, ty] = tileAt(p.x, p.y);
   if (Math.hypot(p.x - ptr.sx, p.y - ptr.sy) > 12) ptr.moved = true;
@@ -458,6 +527,12 @@ canvas.addEventListener('pointermove', e => {
 });
 
 function release(e: PointerEvent, cancelled: boolean): void {
+  touches.delete(e.pointerId);
+  if (pinch || swallow) {
+    if (touches.size < 2) pinch = null;
+    if (!touches.size) swallow = false;
+    return;
+  }
   if (!ptr || e.pointerId !== ptr.id) return;
   const p = pos(e), L = layout(s, v), was = ptr;
   ptr = null;
@@ -507,7 +582,11 @@ function frame(ts: number): void {
   }
   // Recenter when a new plot opens.
   const b = bounds(s), plotNow = `${b.x0},${b.y0},${b.x1},${b.y1}`;
-  if (plot && plot !== plotNow) center();
+  if (plot && plot !== plotNow) {
+    // Zoom out far enough to show the new land.
+    v.tile = Math.min(v.tile, zoomLimits(layout(s, v)).min);
+    center();
+  }
   plot = plotNow;
 
   if (v.resetArmed > 0) v.resetArmed -= dt;
