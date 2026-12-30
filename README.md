@@ -32,18 +32,20 @@ This build covers milestones 1 to 8 of the build prompt, except offline support.
 - Zoom: pinch with two fingers, scroll with a mouse or trackpad, or use the plus and minus buttons. Zoom keeps the spot under the fingers in place. It goes out until the whole zoo fits and in to 1.75 times normal, and zooms out to show new land when a plot unlocks.
 - Six decorations. One within two tiles of a habitat doubles the stars from its wows.
 - Three needs per animal, hearts, food bowls, poop, sickness, death, and the Vet.
-- Paths, visitors with wow / thirsty / lost bubbles, drink stands.
+- Paths, and visitors with wow / thirsty / lost bubbles.
+- Four stores (drinks, ice cream, popcorn, gift shop) and four activities (playground, face painting, carousel, bouncy castle). Between habitats a visitor stops at up to two of them, never the same kind twice, and each stop earns a star. Only a drink quenches thirst; any store shelters visitors from rain.
 - The zoo grows in four steps, at 10, 25, 45, and 70 stars.
 - Babies: two animals that both hold three hearts for 3 minutes have a baby, if there is room.
 - Journal: a sticker and a fact the first time each species reaches three hearts.
 - Events: an escaped monkey to tap, a rainy day, and a school trip.
 - Sound effects with a mute button.
-- Twenty-two goal cards, the pointing-hand guide, and saving to localStorage (version 1 and 2 saves migrate).
+- Twenty-four goal cards, the pointing-hand guide, and saving to localStorage (version 1 and 2 saves migrate).
 
 ## Choices made while building
 
 - The build bar groups habitats, decorations, animals, food, and toys into trays, because the tools do not fit one row.
-- The drink stand is unlocked from the start.
+- The drink stand is unlocked from the start. The other stores and the activities unlock from 6 to 40 stars.
+- A visitor picks the next store or activity at random, so one across the zoo gets used as much as one by the gate.
 - A visitor who drinks at a stand can be wowed a second time by each habitat.
 - In the rain, visitors head for a stand and each one who shelters earns a star. Rain only happens if the zoo has a stand.
 - Catching the monkey earns 2 stars. If it is not caught, it leaves with no penalty.

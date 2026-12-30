@@ -1115,3 +1115,123 @@ Object.assign(ART, {
     shape(g, '#7ccf5a', [E(18, -14, 8, 4, -0.5)], 3);
   },
 });
+
+// ------------------------------------------------ stores and activities
+
+/** A market stall with a striped awning and something for sale on the counter. */
+function stall(g: G, stripe: string, cloth: string, item: string): void {
+  shape(g, '#f6e1b5', [R(-34, -14, 68, 54, 5)]);
+  fill(g, '#d9a066', R(-34, 12, 68, 28, 5));
+  line(g, INK, 2.5, -34, 12, 34, 12);
+  const awning = P(-44, -10, -34, -38, 34, -38, 44, -10);
+  shape(g, cloth, [awning]);
+  clip(g, [awning], () => {
+    for (let i = 0; i < 4; i++) fill(g, stripe, P(-44 + i * 24, -8, -36 + i * 20, -40, -26 + i * 20, -40, -32 + i * 24, -8));
+  });
+  g.save();
+  g.translate(0, 4);
+  g.scale(0.44, 0.44);
+  ART[item](g);
+  g.restore();
+}
+
+Object.assign(ART, {
+  cone: (g: G) => {
+    shape(g, '#e0a85c', [P(-16, -4, 16, -4, 0, 40)]);
+    line(g, '#b9823d', 2, -9, 4, 6, 20);
+    line(g, '#b9823d', 2, 9, 4, -6, 20);
+    shape(g, '#ff9ec4', [E(-8, -12, 13, 12), E(10, -14, 13, 12), E(0, -26, 13, 12)]);
+    fill(g, 'rgba(255,255,255,0.6)', E(-4, -32, 5, 3, -0.5));
+    shape(g, '#e5484d', [E(2, -40, 4.5, 4.5)], 3);
+  },
+  popcorn: (g: G) => {
+    shape(g, '#fff3b0', [E(-14, -18, 11, 10), E(0, -24, 12, 11), E(14, -18, 11, 10), E(-6, -12, 10, 9), E(8, -12, 10, 9)], 4);
+    const box = P(-22, -10, 22, -10, 16, 38, -16, 38);
+    shape(g, '#fff', [box]);
+    clip(g, [box], () => {
+      for (const x of [-22, -6, 10]) fill(g, '#e5484d', P(x, -12, x + 8, -12, x + 7, 40, x + 1, 40));
+    });
+  },
+  balloon: (g: G) => {
+    line(g, INK, 2, -12, 4, -4, 40);
+    line(g, INK, 2, 14, 0, -4, 40);
+    shape(g, '#4db6e6', [E(14, -18, 15, 19)]);
+    shape(g, '#f0485a', [E(-12, -14, 15, 19)]);
+    fill(g, 'rgba(255,255,255,0.55)', E(-18, -22, 4, 6, 0.4), E(8, -26, 4, 6, 0.4));
+  },
+  yay: (g: G) => {
+    face(g, '#ffd23f');
+    g.strokeStyle = INK;
+    g.lineWidth = 4;
+    g.lineCap = 'round';
+    for (const x of [-14, 14]) {
+      g.beginPath();
+      g.arc(x, -6, 7, 1.1 * Math.PI, 1.9 * Math.PI);
+      g.stroke();
+    }
+    g.fillStyle = '#7a2e1d';
+    g.beginPath();
+    g.arc(0, 6, 17, 0, Math.PI);
+    g.closePath();
+    g.fill();
+    blush(g, -22, 6);
+    blush(g, 22, 6);
+  },
+
+  icecream: (g: G) => stall(g, '#ff9ec4', '#fff', 'cone'),
+  snack: (g: G) => stall(g, '#ffc928', '#e5484d', 'popcorn'),
+  gift: (g: G) => stall(g, '#b48ae0', '#fff', 'balloon'),
+
+  playground: (g: G) => {
+    shape(g, '#4db6e6', [P(4, -14, 16, -14, 44, 34, 30, 38)]);
+    line(g, '#bfe6ff', 3, 12, -8, 36, 30);
+    twoTone(g, '#e5484d', 9, 4.5, () => {
+      g.moveTo(-34, 40);
+      g.lineTo(-34, -16);
+      g.moveTo(6, 40);
+      g.lineTo(6, -16);
+    });
+    shape(g, '#b5793f', [R(-38, -18, 48, 9, 3)], 4);
+    for (const y of [-2, 12, 26]) line(g, INK, 3.5, -34, y, -18, y);
+    line(g, INK, 3.5, -18, -10, -18, 40);
+    shape(g, '#ffd23f', [P(-42, -18, -14, -44, 14, -18)]);
+    shape(g, '#f0485a', [P(-14, -44, -14, -54, -2, -49)], 3);
+  },
+  facepaint: (g: G) => {
+    shape(g, '#8b5a2b', [R(-28, 16, 7, 24, 2), R(21, 16, 7, 24, 2)], 4);
+    shape(g, '#7ccf7a', [R(-36, 4, 72, 14, 4)]);
+    shape(g, '#d9a164', [E(-6, -14, 26, 17)]);
+    fill(g, '#f6e6c8', E(-18, -8, 5, 4));
+    fill(g, '#f0485a', E(-12, -22, 5, 5));
+    fill(g, '#ffd23f', E(0, -24, 5, 5));
+    fill(g, '#4db6e6', E(11, -18, 5, 5));
+    fill(g, '#7ccf5a', E(10, -7, 5, 5));
+    line(g, INK, 6, 22, -34, 36, -6);
+    line(g, '#b5793f', 3, 22, -34, 36, -6);
+    shape(g, '#ff7eb6', [E(20, -38, 4, 7, -0.45)], 3);
+  },
+  carousel: (g: G) => {
+    shape(g, '#b48ae0', [R(-40, 30, 80, 12, 5)]);
+    shape(g, '#c3c9d3', [R(-3, -20, 6, 52, 2)], 4);
+    for (const [x, c] of [[-24, '#ff9ec4'], [24, '#8fd4f7']] as [number, string][]) {
+      line(g, INK, 3, x, -20, x, 30);
+      shape(g, c, [E(x, 12, 12, 8), E(x + 9, 2, 6, 6), R(x - 9, 16, 5, 10, 2), R(x + 4, 16, 5, 10, 2)], 3.5);
+      fill(g, '#2a1d14', E(x + 11, 1, 1.4, 1.4));
+    }
+    const roof = P(-46, -18, 0, -46, 46, -18);
+    shape(g, '#fff', [roof]);
+    clip(g, [roof], () => {
+      for (const x of [-46, -14, 18]) fill(g, '#f0485a', P(x, -18, 0, -46, x + 16, -18));
+    });
+    shape(g, '#ffd23f', [E(0, -48, 5, 5)], 3);
+    for (const x of [-36, -18, 0, 18, 36]) fill(g, '#ffd23f', E(x, -15, 3.5, 3.5));
+  },
+  bouncy: (g: G) => {
+    shape(g, '#ffd23f', [R(-38, -22, 18, 40, 7), R(20, -22, 18, 40, 7)]);
+    shape(g, '#f0485a', [P(-42, -20, -29, -46, -16, -20), P(16, -20, 29, -46, 42, -20)]);
+    shape(g, '#4db6e6', [R(-44, 12, 88, 28, 12)]);
+    shape(g, '#7ccf7a', [R(-22, -12, 44, 30, 10)]);
+    clip(g, [R(-22, -12, 44, 30, 10)], () => fill(g, '#3f7a3f', R(-11, 0, 22, 30, 11)));
+    fill(g, 'rgba(255,255,255,0.45)', E(-22, 20, 14, 4), E(22, 22, 10, 3));
+  },
+});

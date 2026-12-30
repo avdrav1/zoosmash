@@ -1,8 +1,8 @@
 // The simulation: all game state and rules. Nothing here touches the canvas.
 // Time advances only through step(), in fixed steps of T.step seconds.
 
-import { T, GATE, SPECIES, FOODS, ITEMS, GOALS, BIOMES, PLOTS, DECOR } from './data';
-import type { Biome, FoodId, ItemId, SpeciesId, DecorId } from './data';
+import { T, GATE, SPECIES, FOODS, ITEMS, GOALS, BIOMES, PLOTS, DECOR, SHOPS } from './data';
+import type { Biome, FoodId, ItemId, SpeciesId, DecorId, ShopId } from './data';
 
 export interface Animal {
   id: number;
@@ -37,12 +37,14 @@ export interface Visitor {
   y: number;
   route: [number, number][];
   mode: 'walk' | 'view' | 'drink' | 'lost' | 'gone';
-  goal: 'hab' | 'stand' | 'exit';
+  goal: 'hab' | 'shop' | 'exit';
   target: number;
   wait: number;
   age: number;
   seen: number[];
   drank: boolean;
+  stops: ShopId[]; // treats and activities already enjoyed
+  fresh: boolean; // has seen a habitat since the last stop
   bubble: string | null;
   bubbleT: number;
 }
@@ -75,7 +77,7 @@ export interface State {
   goalBase: number; // wow count when the current goal started
   habitats: Habitat[];
   paths: Record<string, true>;
-  stands: { id: number; x: number; y: number }[];
+  stands: { id: number; x: number; y: number; kind: ShopId }[]; // stores and activities
   decor: { id: number; x: number; y: number; kind: DecorId }[];
   visitors: Visitor[];
   extras: number[]; // seconds left for visitors that are counted, not drawn
@@ -308,9 +310,9 @@ export function setPath(s: State, x: number, y: number): boolean {
   return true;
 }
 
-export function placeStand(s: State, x: number, y: number): boolean {
-  if (!tileFree(s, x, y)) return false;
-  s.stands.push({ id: s.nextId++, x, y });
+export function placeStand(s: State, x: number, y: number, kind: ShopId = 'drink'): boolean {
+  if (!unlocked(s, SHOPS[kind].unlock) || !tileFree(s, x, y)) return false;
+  s.stands.push({ id: s.nextId++, x, y, kind });
   return true;
 }
 
@@ -463,25 +465,47 @@ function leave(s: State, v: Visitor): void {
   v.mode = 'walk';
 }
 
+const nextTo = (st: { x: number; y: number }, x: number, y: number): boolean =>
+  Math.abs(st.x - x) + Math.abs(st.y - y) === 1;
+
+/** Walks the visitor to the nearest stand that passes the test. False if none can be reached. */
+function goToShop(s: State, v: Visitor, want: (kind: ShopId) => boolean): boolean {
+  const list = s.stands.filter(st => want(st.kind));
+  if (!list.length) return false;
+  const r = routeTo(s, Math.round(v.x), Math.round(v.y), (x, y) => list.some(st => nextTo(st, x, y)));
+  if (!r) return false;
+  const [ex, ey] = r.length ? r[r.length - 1] : [Math.round(v.x), Math.round(v.y)];
+  v.target = list.find(st => nextTo(st, ex, ey))!.id;
+  v.goal = 'shop';
+  v.route = r;
+  v.mode = 'walk';
+  return true;
+}
+
 function choose(s: State, v: Visitor): void {
-  const fx = Math.round(v.x), fy = Math.round(v.y);
   const rain = s.event?.kind === 'rain';
   if (!v.drank && (rain || v.age >= T.thirstyAt)) {
+    // Thirst needs a drink. Rain sends visitors under the awning of any store.
     setBubble(v, rain ? '☔' : '🥤');
-    const r = routeTo(s, fx, fy, (x, y) => s.stands.some(st => Math.abs(st.x - x) + Math.abs(st.y - y) === 1));
-    if (!r) return leave(s, v);
-    v.goal = 'stand';
-    v.route = r;
-    v.mode = 'walk';
-    return;
+    if (goToShop(s, v, k => (rain ? SHOPS[k].need !== 'fun' : SHOPS[k].need === 'drink'))) return;
+    return leave(s, v);
   }
   if (v.age >= T.maxAge) return leave(s, v);
+  // Between habitats, a visitor stops for a treat or an activity not yet tried.
+  // The kind is picked at random, so a ride across the zoo gets visitors too.
+  if (v.fresh && v.stops.length < T.stopsMax) {
+    const kinds = [...new Set(s.stands.map(st => st.kind))].filter(k => SHOPS[k].need !== 'drink' && !v.stops.includes(k));
+    while (kinds.length) {
+      const [pick] = kinds.splice(Math.floor(rnd(s) * kinds.length), 1);
+      if (goToShop(s, v, k => k === pick)) return;
+    }
+  }
   const reach = reachableHabitats(s);
   if (!reach.length) return leave(s, v);
-  const fresh = reach.filter(h => !v.seen.includes(h.id));
-  const pool = fresh.length ? fresh : reach;
+  const unseen = reach.filter(h => !v.seen.includes(h.id));
+  const pool = unseen.length ? unseen : reach;
   const h = pool[Math.floor(rnd(s) * pool.length)];
-  const r = routeTo(s, fx, fy, (x, y) => adjacent(h, x, y));
+  const r = routeTo(s, Math.round(v.x), Math.round(v.y), (x, y) => adjacent(h, x, y));
   if (!r) return leave(s, v);
   v.goal = 'hab';
   v.target = h.id;
@@ -489,39 +513,53 @@ function choose(s: State, v: Visitor): void {
   v.mode = 'walk';
 }
 
+function star(s: State, v: Visitor, sound: string): void {
+  s.stars++;
+  addFx(s, v.x, v.y - 0.8, '⭐');
+  emit(s, sound);
+}
+
 function arrive(s: State, v: Visitor): void {
   if (v.goal === 'exit') {
     v.mode = 'gone';
-  } else if (v.goal === 'stand') {
+  } else if (v.goal === 'shop') {
+    const st = s.stands.find(st => st.id === v.target);
+    v.fresh = false;
+    if (!st) return choose(s, v); // it was smashed on the way
+    const shop = SHOPS[st.kind];
     v.mode = 'drink';
-    v.wait = T.drinkSecs;
-    v.drank = true;
-    v.seen = []; // a drink refreshes the visitor for a second round of wows
-    if (s.event?.kind === 'rain') {
-      // Shelter from the rain earns a star.
-      setBubble(v, '🤩');
-      s.stars++;
-      s.wows++;
-      addFx(s, v.x, v.y - 0.8, '⭐');
-      emit(s, 'wow');
+    v.wait = shop.secs;
+    if (shop.need === 'drink' || !v.drank && (s.event?.kind === 'rain' || v.age >= T.thirstyAt)) {
+      // Here for a drink, or sheltering from the rain.
+      v.drank = true;
+      v.seen = []; // a rest refreshes the visitor for a second round of wows
+      if (s.event?.kind === 'rain') {
+        setBubble(v, '🤩');
+        s.wows++;
+        star(s, v, 'wow');
+      }
+    } else {
+      // A treat or an activity: one star, once per kind for each visitor.
+      v.stops.push(st.kind);
+      setBubble(v, shop.bubble);
+      star(s, v, shop.need);
     }
   } else {
     v.mode = 'view';
     v.wait = T.viewSecs;
+    v.fresh = true;
     const h = s.habitats.find(h => h.id === v.target);
     if (h && !v.seen.includes(h.id)) {
       v.seen.push(h.id);
       if (wowWorthy(h)) {
         setBubble(v, '🤩');
-        s.stars++;
         s.wows++;
-        addFx(s, v.x, v.y - 0.8, '⭐');
+        star(s, v, 'wow');
         if (boosted(s, h)) {
           // A decoration nearby makes the wow worth a second star.
           s.stars++;
           addFx(s, v.x + 0.45, v.y - 0.5, '⭐');
         }
-        emit(s, 'wow');
       }
     }
   }
@@ -534,7 +572,7 @@ function spawn(s: State): void {
   }
   const v: Visitor = {
     id: s.nextId++, x: GATE.x, y: GATE.y, route: [], mode: 'walk', goal: 'hab', target: 0,
-    wait: 0, age: 0, seen: [], drank: false, bubble: null, bubbleT: 0,
+    wait: 0, age: 0, seen: [], drank: false, stops: [], fresh: false, bubble: null, bubbleT: 0,
   };
   s.visitors.push(v);
   if (!reachableHabitats(s).length) {
@@ -665,7 +703,7 @@ const THRESHOLDS = [...Object.values(SPECIES).map(sp => sp.unlock), ...PLOTS.map
 
 function startEvent(s: State): void {
   const kinds: ZooEvent['kind'][] = ['monkey', 'trip'];
-  if (s.stands.length) kinds.push('rain'); // rain needs somewhere to shelter
+  if (s.stands.some(st => SHOPS[st.kind].need !== 'fun')) kinds.push('rain'); // rain needs a store to shelter in
   const kind = kinds[Math.floor(rnd(s) * kinds.length)];
   const total = kind === 'monkey' ? T.monkeySecs : kind === 'rain' ? T.rainSecs : T.tripSecs;
   s.event = { kind, left: total, total, x: GATE.x, y: GATE.y - 1, tx: GATE.x, ty: GATE.y - 1 };
@@ -815,6 +853,12 @@ export function importSave(raw: string): State | null {
     // newState() supplies every field added since the save was written (version 1
     // had no journal, events, or sound setting; version 2 had no decorations).
     const s: State = { ...newState(st.seed), ...st };
+    for (const st of s.stands) st.kind = st.kind ?? 'drink'; // every stand was a drink stand once
+    for (const p of s.visitors) {
+      p.stops = p.stops ?? [];
+      p.fresh = p.fresh ?? false;
+      if ((p.goal as string) === 'stand') p.goal = 'shop';
+    }
     for (const h of s.habitats) {
       h.loveT = h.loveT ?? 0;
       h.hits = h.hits ?? 0;

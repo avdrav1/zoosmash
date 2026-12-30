@@ -1,7 +1,7 @@
 // Entry point: game loop, touch input, saving, sound, and the first-minute guide.
 
 import { T, GATE, SPECIES, NAMES } from './data';
-import type { Biome, FoodId, ItemId, SpeciesId, DecorId } from './data';
+import type { Biome, FoodId, ItemId, SpeciesId, DecorId, ShopId } from './data';
 import {
   newState, step, exportSave, importSave, habitatAt, canPlaceHabitat, placeHabitat, moveHabitat,
   setPath, placeStand, placeDecor, addAnimal, setFood, refill, addItem, scoop, callVet, smashAt, skipGoal,
@@ -328,9 +328,9 @@ function tapTile(tx: number, ty: number): void {
     ok = placeHabitat(s, px, py, arg as Biome) > 0;
     if (ok) Object.assign(v, { tool: 'hand', cat: null });
     sound = 'place';
-  } else if (kind === 'stand') {
-    ok = placeStand(s, tx, ty);
-    if (ok) v.tool = 'hand';
+  } else if (kind === 'shop') {
+    ok = placeStand(s, tx, ty, arg as ShopId);
+    if (ok) Object.assign(v, { tool: 'hand', cat: null });
     sound = 'place';
   } else if (kind === 'decor') {
     ok = placeDecor(s, tx, ty, arg as DecorId); // stays selected, to place several

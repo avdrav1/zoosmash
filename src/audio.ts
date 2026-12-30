@@ -68,6 +68,8 @@ const SFX: Record<string, () => void> = {
   },
   error: () => tone(160, 0.16, 'square', 0, 0.05),
   wow: () => notes([784, 1047], 0.08, 0.14, 'sine', 0.08),
+  treat: () => notes([659, 880], 0.07, 0.12, 'triangle', 0.07),
+  fun: () => notes([523, 659, 784, 659, 1047], 0.07, 0.11, 'triangle', 0.07),
   goal: () => notes([523, 659, 784, 1047], 0.09, 0.18),
   unlock: () => notes([523, 659, 784, 1047, 1319], 0.08, 0.2, 'triangle', 0.11),
   sticker: () => notes([880, 1175, 1568], 0.07, 0.16, 'sine', 0.08),

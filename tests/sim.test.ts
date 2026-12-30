@@ -393,6 +393,8 @@ describe('save migration', () => {
     old.version = 1;
     for (const k of ['journal', 'event', 'eventT', 'events', 'seenStars', 'muted', 'decor', 'keeper']) delete old.state[k];
     for (const h of old.state.habitats) for (const k of ['loveT', 'hits', 'hitT', 'name']) delete h[k];
+    old.state.stands = [{ id: 900, x: 10, y: 28 }];
+    for (const p of old.state.visitors) for (const k of ['stops', 'fresh']) delete p[k];
     const loaded = importSave(JSON.stringify(old))!;
     expect(loaded.habitats.length).toBe(1);
     expect(loaded.habitats[0].loveT).toBe(0);
@@ -401,6 +403,8 @@ describe('save migration', () => {
     expect(loaded.keeper).toBeNull();
     expect(loaded.habitats[0].hits).toBe(0);
     expect(loaded.habitats[0].name).toBe('');
+    expect(loaded.stands[0].kind).toBe('drink');
+    expect(loaded.visitors.every(p => Array.isArray(p.stops))).toBe(true);
     expect(loaded.stars).toBe(s.stars);
     step(loaded); // still runs
     expect(importSave('{"version":99,"state":{"habitats":[],"stars":0}}')).toBeNull();
@@ -535,5 +539,86 @@ describe('the zookeeper', () => {
     expect(s.keeper).not.toBeNull();
     expect(s.habitats.every(h => h.poops.length <= 1)).toBe(true);
     expect(importSave(exportSave(s))!.keeper).not.toBeNull();
+  });
+});
+
+describe('stores and activities', () => {
+  /** A zebra zoo with no goal stars and no events, so stars come only from visitors. */
+  function quiet() {
+    const z = zebraZoo();
+    z.s.goal = 99;
+    z.s.eventT = 9999;
+    z.s.stars = 50;
+    z.s.seenStars = 50;
+    return z;
+  }
+
+  it('locks stores and activities until their star count', () => {
+    const s = newState();
+    expect(placeStand(s, 10, 28, 'carousel')).toBe(false);
+    expect(placeStand(s, 10, 28, 'drink')).toBe(true);
+    s.stars = 28;
+    expect(placeStand(s, 11, 28, 'carousel')).toBe(true);
+    expect(s.stands.map(st => st.kind)).toEqual(['drink', 'carousel']);
+  });
+
+  it('earns a star when a visitor stops for a treat or an activity', () => {
+    const plain = quiet(), fun = quiet();
+    placeStand(fun.s, GATE.x + 1, 27, 'playground');
+    run(plain.s, 30);
+    run(fun.s, 30);
+    expect(fun.s.wows).toBeGreaterThan(0);
+    expect(fun.s.stars - 50 - fun.s.wows).toBeGreaterThan(0); // stars beyond the wows
+    expect(plain.s.stars - 50 - plain.s.wows).toBe(0);
+    expect(fun.s.visitors.some(p => p.stops.includes('playground'))).toBe(true);
+  });
+
+  it('lets each visitor enjoy a kind once, up to the stop limit', () => {
+    const { s } = quiet();
+    placeStand(s, GATE.x + 1, 27, 'icecream');
+    placeStand(s, GATE.x - 1, 27, 'icecream');
+    placeStand(s, GATE.x + 1, 26, 'playground');
+    placeStand(s, GATE.x - 1, 26, 'snack');
+    placeStand(s, GATE.x + 1, 28, 'gift');
+    let most = 0;
+    for (let i = 0; i < 550; i++) {
+      step(s);
+      for (const p of s.visitors) {
+        expect(new Set(p.stops).size).toBe(p.stops.length);
+        most = Math.max(most, p.stops.length);
+      }
+    }
+    expect(most).toBe(T.stopsMax);
+  });
+
+  it('does not count ice cream as a drink', () => {
+    const { s } = quiet();
+    placeStand(s, GATE.x + 1, 27, 'icecream');
+    run(s, T.thirstyAt + 12);
+    expect(s.visitors.every(p => !p.drank)).toBe(true);
+  });
+
+  it('shelters visitors from rain at a store but not at a ride', () => {
+    const ride = quiet(), store = quiet();
+    placeStand(ride.s, GATE.x + 1, 27, 'playground');
+    placeStand(store.s, GATE.x + 1, 27, 'icecream');
+    for (const z of [ride, store]) {
+      run(z.s, 8);
+      z.s.event = { kind: 'rain', left: 30, total: 30, x: 0, y: 0, tx: 0, ty: 0 };
+      for (const p of z.s.visitors) p.wait = 0;
+      run(z.s, 12);
+    }
+    expect(store.s.visitors.some(p => p.drank)).toBe(true);
+    expect(ride.s.visitors.every(p => !p.drank)).toBe(true);
+  });
+
+  it('carries on when the stand a visitor is walking to gets smashed', () => {
+    const { s } = quiet();
+    placeStand(s, GATE.x + 1, 26, 'playground');
+    run(s, 9.5);
+    smashAt(s, GATE.x + 1, 26);
+    run(s, 20);
+    expect(s.visitors.every(p => p.stops.length === 0)).toBe(true);
+    expect(s.wows).toBeGreaterThan(0);
   });
 });

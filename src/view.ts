@@ -1,7 +1,7 @@
 // Drawing and screen layout. Reads state, never changes it.
 
-import { T, GATE, BIOMES, SPECIES, FOODS, ITEMS, GOALS, DECOR } from './data';
-import type { FoodId, ItemId, SpeciesId, DecorId } from './data';
+import { T, GATE, BIOMES, SPECIES, FOODS, ITEMS, GOALS, DECOR, SHOPS } from './data';
+import type { FoodId, ItemId, SpeciesId, DecorId, ShopId } from './data';
 import { hearts, needs, goalProgress, walkable, habitatAt, standAt, decorAt, boosted, bounds, isBaby } from './sim';
 import type { State, Habitat } from './sim';
 import { ART, INK } from './art';
@@ -185,13 +185,13 @@ function wrapped(ctx: CanvasRenderingContext2D, text: string, cx: number, y: num
 // ---------------------------------------------------------------- layout
 
 const CAT_ICON: Record<string, string> = {
-  'cat:hab': 'hab:grass', 'cat:decor': 'flowers', 'cat:animal': 'paw', 'cat:food': 'cat:food', 'cat:item': 'ball',
+  'cat:hab': 'hab:grass', 'cat:shop': 'stand', 'cat:decor': 'flowers', 'cat:animal': 'paw', 'cat:food': 'cat:food', 'cat:item': 'ball',
 };
 
 /** The tray a tool lives in, or null for tools that sit on the bar itself. */
 export function catOf(tool: string): string | null {
   const kind = tool.split(':')[0];
-  return ['hab', 'decor', 'animal', 'food', 'item'].includes(kind) ? 'cat:' + kind : null;
+  return ['hab', 'shop', 'decor', 'animal', 'food', 'item'].includes(kind) ? 'cat:' + kind : null;
 }
 
 function iconOf(tool: string): string {
@@ -200,6 +200,7 @@ function iconOf(tool: string): string {
   if (kind === 'food') return FOODS[arg as FoodId].icon;
   if (kind === 'item') return ITEMS[arg as ItemId].icon;
   if (kind === 'decor') return DECOR[arg as DecorId].icon;
+  if (kind === 'shop') return SHOPS[arg as ShopId].icon;
   return tool;
 }
 
@@ -211,6 +212,7 @@ function trayOptions(s: State, cat: string): { id: string; icon: string; lock?: 
       .map(k => ({ id: prefix + k, icon: icon(k), lock: s.stars < rec[k].unlock ? rec[k].unlock : 0 }));
   if (cat === 'cat:hab') return list('hab:', BIOMES, k => 'hab:' + k);
   if (cat === 'cat:decor') return list('decor:', DECOR, k => DECOR[k].icon);
+  if (cat === 'cat:shop') return list('shop:', SHOPS, k => SHOPS[k].icon);
   if (cat === 'cat:animal') return list('animal:', SPECIES, k => SPECIES[k].icon);
   if (cat === 'cat:food') return list('food:', FOODS, k => FOODS[k].icon);
   return list('item:', ITEMS, k => ITEMS[k].icon);
@@ -219,7 +221,7 @@ function trayOptions(s: State, cat: string): { id: string; icon: string; lock?: 
 export function layout(s: State, v: View): Layout {
   const u = v.u;
   const gap = 6;
-  const ids = ['hand', 'cat:hab', 'path', 'stand', 'cat:decor', 'cat:animal', 'cat:food', 'cat:item', 'vet', 'smash'];
+  const ids = ['hand', 'cat:hab', 'path', 'cat:shop', 'cat:decor', 'cat:animal', 'cat:food', 'cat:item', 'vet', 'smash'];
   const size = Math.max(48, Math.min(68 * u, (v.w - gap) / ids.length - gap));
   const barH = size + gap * 2;
   const barTop = v.h - barH;
@@ -647,8 +649,11 @@ export function draw(ctx: CanvasRenderingContext2D, s: State, v: View, L: Layout
 
   for (const st of s.stands) {
     const cx = ox + (st.x + 0.5) * t, cy = oy + (st.y + 0.5) * t;
+    const shop = SHOPS[st.kind];
+    // A ride bounces a little while a visitor is on it.
+    const inUse = shop.need === 'fun' && s.visitors.some(p => p.mode === 'drink' && p.target === st.id);
     shadow(ctx, cx, cy + t * 0.4, t * 0.4);
-    sprite(ctx, 'stand', cx, cy, t * 0.85);
+    sprite(ctx, shop.icon, cx, cy - (inUse ? Math.abs(Math.sin(s.time * 7)) * t * 0.06 : 0), t * (shop.need === 'fun' ? 0.92 : 0.85));
   }
 
   for (const d of s.decor) {

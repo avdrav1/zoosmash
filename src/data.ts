@@ -47,6 +47,8 @@ export const T = {
 
   nameMax: 14, // letters in a habitat name
 
+  stopsMax: 2, // treats and activities one visitor enjoys per visit
+
   keeperAt: 3, // habitats built before the zookeeper arrives to scoop poop
   keeperSpeed: 2.5,
   keeperScoop: 0.8, // seconds to scoop one poop
@@ -122,6 +124,23 @@ export const ITEMS: Record<ItemId, { icon: string; unlock: number }> = {
   log: { icon: 'log', unlock: 30 },
 };
 
+export type ShopId = 'drink' | 'icecream' | 'snack' | 'gift' | 'playground' | 'facepaint' | 'carousel' | 'bouncy';
+
+/**
+ * Stores and activities, one tile each. A drink quenches thirst. Treats and
+ * fun are stops a visitor makes between habitats; each one earns a star.
+ */
+export const SHOPS: Record<ShopId, { icon: string; unlock: number; need: 'drink' | 'treat' | 'fun'; bubble: string; secs: number }> = {
+  drink: { icon: 'stand', unlock: 0, need: 'drink', bubble: '🥤', secs: 3 },
+  icecream: { icon: 'icecream', unlock: 6, need: 'treat', bubble: 'cone', secs: 3 },
+  playground: { icon: 'playground', unlock: 9, need: 'fun', bubble: 'yay', secs: 5 },
+  snack: { icon: 'snack', unlock: 14, need: 'treat', bubble: 'popcorn', secs: 3 },
+  facepaint: { icon: 'facepaint', unlock: 18, need: 'fun', bubble: 'yay', secs: 4 },
+  gift: { icon: 'gift', unlock: 22, need: 'treat', bubble: 'balloon', secs: 3 },
+  carousel: { icon: 'carousel', unlock: 28, need: 'fun', bubble: 'yay', secs: 6 },
+  bouncy: { icon: 'bouncy', unlock: 40, need: 'fun', bubble: 'yay', secs: 6 },
+};
+
 /** Decorations sit on one tile. One near a habitat doubles the stars from its wows. */
 export const DECOR: Record<DecorId, { icon: string; unlock: number }> = {
   bench: { icon: 'bench', unlock: 0 },
@@ -194,4 +213,6 @@ export const GOALS: Goal[] = [
   { id: 'chameleon3', kind: 'hearts', species: 'chameleon', n: 3, stars: 3 },
   { id: 'snake3', kind: 'hearts', species: 'snake', n: 3, stars: 4 },
   { id: 'komodo3', kind: 'hearts', species: 'komodo', n: 3, stars: 5 },
+  { id: 'shops3', kind: 'stand', n: 3, stars: 3 },
+  { id: 'shops6', kind: 'stand', n: 6, stars: 4 },
 ];
