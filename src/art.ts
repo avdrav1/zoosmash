@@ -534,3 +534,230 @@ export const ART: Record<string, (g: G) => void> = {
     fill(g, '#d2b983', E(-12, -10, 5, 4), E(10, -14, 4, 3), E(14, 10, 6, 4), E(-10, 14, 4, 3), E(0, 0, 3, 3));
   },
 };
+
+// ------------------------------------------------- milestone 6 to 8 art
+
+function twoTone(g: G, color: string, w1: number, w2: number, path: () => void): void {
+  g.lineCap = 'round';
+  g.lineJoin = 'round';
+  for (const [c, w] of [[INK, w1], [color, w2]] as [string, number][]) {
+    g.strokeStyle = c;
+    g.lineWidth = w;
+    g.beginPath();
+    path();
+    g.stroke();
+  }
+}
+
+function meerkat(g: G): void {
+  const Tn = '#d9a86c', Lt = '#f3d9ae', Dk = '#5a3a22';
+  line(g, INK, 9, -8, 30, -28, 38);
+  line(g, Tn, 5, -8, 30, -28, 38);
+  fill(g, Dk, E(-29, 38, 3.5, 3.5));
+  shape(g, Tn, [E(-9, 37, 8, 4.5), E(9, 37, 8, 4.5)], 4);
+  shape(g, Dk, [E(-10, -35, 4.5, 4.5), E(14, -36, 4.5, 4.5)], 3);
+  shape(g, Tn, [E(0, 10, 14, 27), E(2, -26, 15, 13)]);
+  fill(g, Lt, E(2, 12, 8.5, 19));
+  shape(g, Tn, [E(-11, 4, 4, 10, 0.35), E(14, 4, 4, 10, -0.35)], 4);
+  fill(g, Dk, E(-4, -27, 5, 5.5), E(9, -27, 5, 5.5));
+  fill(g, '#fff', E(-3, -28.5, 1.7, 1.7), E(10, -28.5, 1.7, 1.7));
+  fill(g, Lt, E(8, -19, 7, 5));
+  fill(g, Dk, E(13, -20.5, 2.4, 1.9));
+}
+
+function camel(g: G): void {
+  const C = '#d9a45b', D = '#c08a42', L = '#efcf9a';
+  line(g, INK, 4, -29, 6, -36, 16);
+  fill(g, '#9b6a2c', E(-36, 18, 3, 4));
+  shape(g, D, [R(-16, 16, 7, 26, 3), R(10, 16, 7, 26, 3)]);
+  shape(g, C, [E(20, -36, 3, 5, -0.5), E(-6, -6, 14, 13), E(-4, 10, 26, 14), P(10, 8, 21, -26, 32, -26, 24, 12),
+    R(-25, 16, 8, 27, 3), R(2, 16, 8, 27, 3), E(30, -30, 12, 8.5)]);
+  fill(g, '#b9823d', E(-6, -16, 8, 4));
+  fill(g, '#8b5a2b', R(-25, 39, 8, 4, 2), R(2, 39, 8, 4, 2));
+  shape(g, L, [E(38, -27, 6.5, 5.5)], 4);
+  fill(g, '#2a1d14', E(42, -28, 1.2, 1.6));
+  eye(g, 29, -32, 2.8);
+  blush(g, 25, -25);
+}
+
+function penguin(g: G): void {
+  const D = '#2f3542';
+  shape(g, '#ff9f1c', [E(-9, 38, 9, 4.5), E(9, 38, 9, 4.5)], 4);
+  shape(g, D, [E(-21, 8, 6, 16, 0.25), E(21, 8, 6, 16, -0.25), E(0, 8, 22, 29), E(0, -22, 17, 15)]);
+  fill(g, '#fff', E(2, 12, 14.5, 22), E(4, -19, 11, 9));
+  shape(g, '#ff9f1c', [P(12, -21, 26, -16, 12, -12)], 4);
+  eye(g, 6, -24, 3);
+  blush(g, 0, -14);
+}
+
+function polarbear(g: G): void {
+  const W = '#f6f8fc', S = '#dde3ee';
+  shape(g, W, [E(-31, 4, 4.5, 4.5)], 4);
+  shape(g, S, [R(-16, 16, 10, 22, 5), R(10, 16, 10, 22, 5)]);
+  shape(g, W, [E(13, -23, 5.5, 5.5), E(34, -23, 5.5, 5.5)], 4);
+  fill(g, '#f7b6c2', E(13, -23, 2.6, 2.6), E(34, -23, 2.6, 2.6));
+  shape(g, W, [E(-4, 10, 28, 17), R(-27, 16, 12, 23, 6), R(2, 16, 12, 23, 6), E(24, -10, 16, 14)]);
+  fill(g, S, E(32, -5, 8.5, 6.5));
+  fill(g, '#2a1d14', E(37, -8, 3.2, 2.4));
+  line(g, INK, 1.8, 35, -5, 35, -2);
+  eye(g, 23, -14, 2.8);
+  blush(g, 17, -6);
+}
+
+function otter(g: G): void {
+  const B = '#8b5e3c', L = '#e3c79f';
+  shape(g, B, [P(-26, 8, -50, 20, -46, 28, -22, 20)]);
+  shape(g, '#774d2f', [R(-14, 18, 9, 14, 4), R(12, 18, 9, 14, 4)], 4);
+  shape(g, B, [E(14, -17, 4, 4), E(33, -17, 4, 4)], 4);
+  shape(g, B, [E(-2, 12, 28, 12), R(-22, 18, 10, 15, 5), R(4, 18, 10, 15, 5), E(24, -6, 15, 13)]);
+  fill(g, L, E(0, 17, 18, 5.5), E(28, -1, 9.5, 7.5));
+  fill(g, '#2a1d14', E(34, -5, 3, 2.2));
+  line(g, INK, 1.2, 31, 0, 41, 2);
+  line(g, INK, 1.2, 31, -1, 41, -3);
+  eye(g, 24, -10, 2.8);
+  blush(g, 18, -2);
+}
+
+function monkey(g: G): void {
+  const B = '#9b6a3c', L = '#f3d2a6';
+  twoTone(g, B, 8, 4, () => {
+    g.moveTo(-10, 28);
+    g.quadraticCurveTo(-36, 32, -32, 10);
+    g.quadraticCurveTo(-30, 0, -22, 6);
+  });
+  shape(g, L, [E(-18, -14, 6.5, 6.5), E(18, -14, 6.5, 6.5)], 4);
+  shape(g, B, [E(-16, 8, 5, 13, 0.6), E(16, 8, 5, 13, -0.6), E(0, 18, 13, 17), E(-7, 36, 7, 4), E(7, 36, 7, 4), E(0, -14, 17, 15)]);
+  fill(g, L, E(0, -10, 12, 10.5), E(0, 20, 7, 10));
+  fill(g, '#2a1d14', E(-5, -13, 2.4, 3), E(5, -13, 2.4, 3));
+  g.strokeStyle = '#2a1d14';
+  g.lineWidth = 2;
+  g.beginPath();
+  g.arc(0, -8, 5, 0.15 * Math.PI, 0.85 * Math.PI);
+  g.stroke();
+  blush(g, -9, -6);
+  blush(g, 9, -6);
+}
+
+function habIcon(color: string, patch: string): (g: G) => void {
+  return g => {
+    shape(g, color, [R(-30, -30, 60, 60, 13)], 9);
+    g.strokeStyle = '#c98b4f';
+    g.lineWidth = 4;
+    g.beginPath();
+    R(-30, -30, 60, 60, 13)(g);
+    g.stroke();
+    fill(g, patch, E(-10, -8, 9, 5), E(12, 12, 8, 4));
+  };
+}
+
+function speaker(g: G): void {
+  shape(g, '#4a90d9', [P(-32, -10, -16, -10, 2, -28, 2, 28, -16, 10, -32, 10)]);
+}
+
+Object.assign(ART, {
+  meerkat,
+  '🐫': camel,
+  '🐧': penguin,
+  '🐻‍❄️': polarbear,
+  '🦦': otter,
+  '🐒': monkey,
+
+  '🐟': (g: G) => {
+    shape(g, '#5aa9e6', [P(-16, 0, -40, -17, -40, 17), E(4, 0, 27, 15)]);
+    fill(g, '#c4e3fb', E(6, 7, 18, 5.5));
+    line(g, '#3f84c4', 2.5, 10, -9, 6, 0, 10, 9);
+    eye(g, 18, -3, 3);
+  },
+  '🐞': (g: G) => {
+    for (const x of [-16, -4, 8]) {
+      line(g, INK, 3, x, -18, x - 3, -28);
+      line(g, INK, 3, x, 18, x - 3, 28);
+    }
+    shape(g, '#2a1d14', [E(21, 0, 10, 11)], 4);
+    shape(g, '#e5484d', [E(-4, 0, 24, 22)]);
+    line(g, INK, 2.5, -28, 0, 20, 0);
+    fill(g, '#2a1d14', E(-14, -10, 4.5, 4.5), E(-14, 10, 4.5, 4.5), E(6, -11, 4.5, 4.5), E(6, 11, 4.5, 4.5));
+    fill(g, '#fff', E(25, -4, 2.2, 2.2), E(25, 4, 2.2, 2.2));
+  },
+  tunnel: (g: G) => {
+    shape(g, '#b5793f', [R(-40, -18, 80, 42, 21)]);
+    line(g, '#8b5a2b', 3, 0, -17, 0, 23);
+    line(g, '#8b5a2b', 3, 20, -16, 20, 22);
+    shape(g, '#4f331a', [E(-22, 3, 12, 16)], 4);
+  },
+  ball: (g: G) => {
+    const colors = ['#f0485a', '#fff', '#4db6e6', '#fff', '#ffd23f', '#fff'];
+    shape(g, '#fff', [E(0, 2, 30, 30)]);
+    for (let i = 0; i < 6; i++) {
+      g.fillStyle = colors[i];
+      g.beginPath();
+      g.moveTo(0, 2);
+      g.arc(0, 2, 30, (i * TAU) / 6 - 0.5, ((i + 1) * TAU) / 6 - 0.5);
+      g.closePath();
+      g.fill();
+    }
+    g.strokeStyle = INK;
+    g.lineWidth = 2.5;
+    g.beginPath();
+    g.arc(0, 2, 30, 0, TAU);
+    g.stroke();
+    fill(g, 'rgba(255,255,255,0.6)', E(-10, -12, 8, 5, -0.5));
+  },
+  slide: (g: G) => {
+    twoTone(g, '#b5793f', 9, 4.5, () => {
+      g.moveTo(-32, 36);
+      g.lineTo(-26, -24);
+      g.moveTo(-14, 36);
+      g.lineTo(-14, -24);
+    });
+    for (const y of [-8, 8, 24]) line(g, INK, 3, -28, y, -14, y);
+    shape(g, '#4db6e6', [P(-16, -28, -4, -28, 42, 28, 26, 34)]);
+    line(g, '#bfe6ff', 3, -8, -22, 30, 26);
+    shape(g, '#e5484d', [R(-34, -34, 26, 9, 3)], 4);
+  },
+  '🚌': (g: G) => {
+    shape(g, '#ffc928', [R(-42, -24, 84, 46, 10)]);
+    for (const x of [-35, -16, 3, 22]) fill(g, '#bfe6ff', R(x, -16, 14, 14, 3));
+    line(g, INK, 2.5, -42, 6, 42, 6);
+    shape(g, '#3a3a44', [E(-22, 24, 9, 9), E(22, 24, 9, 9)], 4);
+    fill(g, '#cfd4dc', E(-22, 24, 3.5, 3.5), E(22, 24, 3.5, 3.5));
+  },
+  '☔': (g: G) => {
+    shape(g, '#dfe6f2', [E(-16, -10, 16, 13), E(10, -14, 18, 15), E(26, -4, 12, 10), R(-30, -8, 66, 16, 8)]);
+    for (const x of [-16, 2, 20]) line(g, '#4d8fe0', 5, x, 16, x - 4, 30);
+  },
+  book: (g: G) => {
+    shape(g, '#4d8fe0', [R(-30, -34, 60, 68, 8)]);
+    fill(g, '#3a6fb8', R(-30, -34, 13, 68, 6));
+    fill(g, '#fff', R(-13, 26, 41, 5, 2));
+    shape(g, '#ffd23f', [starPath(7, -4, 17, 8)], 3);
+  },
+  paw: (g: G) => shape(g, '#9b6a3c', [E(0, 14, 20, 16), E(-23, -6, 8, 10, -0.3), E(-8, -22, 8, 10, -0.1),
+    E(8, -22, 8, 10, 0.1), E(23, -6, 8, 10, 0.3)]),
+  sound: (g: G) => {
+    speaker(g);
+    g.lineCap = 'round';
+    g.strokeStyle = INK;
+    g.lineWidth = 5;
+    for (const r of [13, 26]) {
+      g.beginPath();
+      g.arc(8, 0, r, -0.85, 0.85);
+      g.stroke();
+    }
+  },
+  mute: (g: G) => {
+    speaker(g);
+    for (const [c, w] of [[INK, 11], ['#e5484d', 6]] as [string, number][]) {
+      line(g, c, w, 14, -12, 36, 12);
+      line(g, c, w, 36, -12, 14, 12);
+    }
+  },
+  'cat:food': (g: G) => {
+    shape(g, '#f2cf5b', [E(0, -10, 19, 13)], 4);
+    ART.bowl(g);
+  },
+  'hab:grass': habIcon('#6fc24f', '#8fd96b'),
+  'hab:sand': habIcon('#ecd28a', '#f6e4b0'),
+  'hab:ice': habIcon('#d9f1ff', '#ffffff'),
+  'hab:water': habIcon('#6ec3f0', '#a3dcf7'),
+});

@@ -40,7 +40,30 @@ export const T = {
   spawnMin: 3,
   maxDrawn: 40, // visitors beyond this are only counted
   extraStay: 45,
+
+  babyAfter: 180, // seconds two animals must both hold three hearts
+  babyGrow: 300, // seconds a baby stays small
+  itemMax: 2, // toys per habitat
+
+  firstEvent: 150,
+  eventEvery: 200, // seconds between events, plus up to eventJitter
+  eventJitter: 100,
+  monkeySecs: 40,
+  monkeySpeed: 2.5,
+  monkeyStars: 2,
+  rainSecs: 30,
+  tripSecs: 60,
+  tripRate: 0.5, // spawn interval multiplier during a school trip
 };
+
+/** The zoo grows as lifetime stars pass each number. Bounds are inclusive tiles. */
+export const PLOTS = [
+  { stars: 0, ...T.start },
+  { stars: 10, x0: 5, y0: 20, x1: 24, y1: 29 },
+  { stars: 25, x0: 5, y0: 14, x1: 24, y1: 29 },
+  { stars: 45, x0: 0, y0: 8, x1: 29, y1: 29 },
+  { stars: 70, x0: 0, y0: 0, x1: 29, y1: 29 },
+];
 
 /** The entrance gate. It counts as a path tile and cannot be built on. */
 export const GATE = { x: 14, y: 29 };
@@ -52,22 +75,28 @@ export const BIOMES: Record<Biome, { color: string; unlock: number }> = {
   water: { color: '#6ec3f0', unlock: 45 },
 };
 
-export type FoodId = 'hay' | 'leaves' | 'meat';
-export type ItemId = 'tree' | 'rock';
-export type SpeciesId = 'zebra' | 'giraffe' | 'lion';
+export type FoodId = 'hay' | 'leaves' | 'meat' | 'bugs' | 'fish';
+export type ItemId = 'tree' | 'rock' | 'tunnel' | 'ball' | 'slide';
+export type SpeciesId = 'zebra' | 'giraffe' | 'lion' | 'meerkat' | 'camel' | 'penguin' | 'polarbear' | 'otter';
 
 export const FOODS: Record<FoodId, { icon: string; unlock: number }> = {
   hay: { icon: '🌾', unlock: 0 },
   leaves: { icon: '🌿', unlock: 0 },
   meat: { icon: '🍖', unlock: 5 },
+  bugs: { icon: '🐞', unlock: 10 },
+  fish: { icon: '🐟', unlock: 25 },
 };
 
 export const ITEMS: Record<ItemId, { icon: string; unlock: number }> = {
   tree: { icon: '🌳', unlock: 0 },
   rock: { icon: '⛰️', unlock: 5 },
+  tunnel: { icon: 'tunnel', unlock: 10 },
+  ball: { icon: 'ball', unlock: 35 },
+  slide: { icon: 'slide', unlock: 45 },
 };
 
 export interface SpeciesDef {
+  name: string;
   icon: string;
   biome: Biome;
   food: FoodId;
@@ -77,11 +106,15 @@ export interface SpeciesDef {
   unlock: number;
 }
 
-/** First playable roster. Sand, ice, and water species arrive in milestone 7. */
 export const SPECIES: Record<SpeciesId, SpeciesDef> = {
-  zebra: { icon: '🦓', biome: 'grass', food: 'hay', friend: 'buddy', unlock: 0 },
-  giraffe: { icon: '🦒', biome: 'grass', food: 'leaves', friend: 'tree', unlock: 0 },
-  lion: { icon: '🦁', biome: 'grass', food: 'meat', friend: 'rock', unlock: 5 },
+  zebra: { name: 'Zebra', icon: '🦓', biome: 'grass', food: 'hay', friend: 'buddy', unlock: 0 },
+  giraffe: { name: 'Giraffe', icon: '🦒', biome: 'grass', food: 'leaves', friend: 'tree', unlock: 0 },
+  lion: { name: 'Lion', icon: '🦁', biome: 'grass', food: 'meat', friend: 'rock', unlock: 5 },
+  meerkat: { name: 'Meerkat', icon: 'meerkat', biome: 'sand', food: 'bugs', friend: 'tunnel', unlock: 10 },
+  camel: { name: 'Camel', icon: '🐫', biome: 'sand', food: 'hay', friend: 'buddy', unlock: 15 },
+  penguin: { name: 'Penguin', icon: '🐧', biome: 'ice', food: 'fish', friend: 'buddy', unlock: 25 },
+  polarbear: { name: 'Polar bear', icon: '🐻‍❄️', biome: 'ice', food: 'fish', friend: 'ball', unlock: 35 },
+  otter: { name: 'Otter', icon: '🦦', biome: 'water', food: 'fish', friend: 'slide', unlock: 45 },
 };
 
 export type Goal =
@@ -95,4 +128,11 @@ export const GOALS: Goal[] = [
   { id: 'giraffe3', kind: 'hearts', species: 'giraffe', n: 3, stars: 2 },
   { id: 'stand', kind: 'stand', n: 1, stars: 1 },
   { id: 'lion3', kind: 'hearts', species: 'lion', n: 3, stars: 3 },
+  { id: 'wow5', kind: 'wows', n: 5, stars: 2 },
+  { id: 'meerkat3', kind: 'hearts', species: 'meerkat', n: 3, stars: 3 },
+  { id: 'camel3', kind: 'hearts', species: 'camel', n: 3, stars: 3 },
+  { id: 'wow10', kind: 'wows', n: 10, stars: 3 },
+  { id: 'penguin3', kind: 'hearts', species: 'penguin', n: 3, stars: 4 },
+  { id: 'polarbear3', kind: 'hearts', species: 'polarbear', n: 3, stars: 4 },
+  { id: 'otter3', kind: 'hearts', species: 'otter', n: 3, stars: 5 },
 ];

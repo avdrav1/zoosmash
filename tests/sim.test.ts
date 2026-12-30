@@ -3,8 +3,10 @@ import { T, GATE, GOALS } from '../src/data';
 import {
   newState, step, placeHabitat, moveHabitat, setPath, placeStand, addAnimal, setFood, refill,
   addItem, scoop, callVet, removeAt, hearts, baseHearts, exportSave, importSave, reachableHabitats,
-  goalProgress, skipGoal, canPlaceHabitat,
+  goalProgress, skipGoal, canPlaceHabitat, bounds, isBaby, catchMonkey,
 } from '../src/sim';
+import { SPECIES } from '../src/data';
+import type { SpeciesId } from '../src/data';
 import type { State } from '../src/sim';
 
 const run = (s: State, secs: number) => {
@@ -106,8 +108,9 @@ describe('hearts', () => {
 describe('sickness and the Vet', () => {
   function neglected() {
     const s = newState();
-    const id = placeHabitat(s, 13, 22, 'sand'); // wrong biome, no food, no friend
-    s.stars = 99;
+    s.stars = 9; // enough for a lion habitat test, not enough to grow the map
+    const id = placeHabitat(s, 13, 22, 'grass');
+    s.habitats[0].biome = 'sand'; // wrong biome, no food, no friend
     addAnimal(s, id, 'zebra');
     return { s, id, a: s.habitats[0].animals[0], h: s.habitats[0] };
   }
@@ -252,6 +255,7 @@ describe('saving', () => {
   it('round-trips a zoo through a save string', () => {
     const { s } = zebraZoo();
     run(s, 30);
+    s.events = []; // the sound queue is not kept across a load
     const copy = importSave(exportSave(s))!;
     expect(copy).toEqual(s);
     step(s);
@@ -262,5 +266,143 @@ describe('saving', () => {
   it('rejects broken saves instead of crashing', () => {
     expect(importSave('not json')).toBeNull();
     expect(importSave('{"version":1}')).toBeNull();
+  });
+});
+
+describe('new species, biomes, and plots', () => {
+  it('lets every species reach three hearts', () => {
+    for (const id of Object.keys(SPECIES) as SpeciesId[]) {
+      const sp = SPECIES[id];
+      const s = newState();
+      s.stars = sp.unlock;
+      const b = bounds(s);
+      const h = placeHabitat(s, b.x0, b.y0, sp.biome);
+      expect(h, id).toBeGreaterThan(0);
+      expect(addAnimal(s, h, id), id).toBe(true);
+      expect(setFood(s, h, sp.food), id).toBe(true);
+      if (sp.friend === 'buddy') addAnimal(s, h, id);
+      else expect(addItem(s, h, sp.friend), id).toBe(true);
+      expect(baseHearts(s.habitats[0]), id).toBe(3);
+    }
+  });
+
+  it('locks biomes and grows the map with stars', () => {
+    const s = newState();
+    expect(placeHabitat(s, 9, 20, 'sand')).toBe(0);
+    expect(placeHabitat(s, 5, 20, 'grass')).toBe(0); // outside the first plot
+    s.stars = 10;
+    expect(placeHabitat(s, 9, 20, 'sand')).toBeGreaterThan(0);
+    expect(placeHabitat(s, 5, 20, 'grass')).toBeGreaterThan(0);
+    expect(bounds(s).x0).toBe(5);
+  });
+
+  it('keeps at most two toys, dropping the oldest', () => {
+    const s = newState();
+    s.stars = 50;
+    const h = placeHabitat(s, 13, 22, 'grass');
+    addItem(s, h, 'tree');
+    addItem(s, h, 'rock');
+    addItem(s, h, 'ball');
+    expect(s.habitats[0].items).toEqual(['rock', 'ball']);
+  });
+});
+
+describe('babies and the journal', () => {
+  it('adds a sticker the first time a species reaches three hearts', () => {
+    const { s } = zebraZoo(false);
+    step(s);
+    expect(s.journal).toEqual(['zebra']);
+    run(s, 5);
+    expect(s.journal.length).toBe(1);
+  });
+
+  it('brings a baby after two animals hold three hearts long enough', () => {
+    const { s, id, h } = zebraZoo(false);
+    for (let i = 0; i < T.babyAfter / 10 + 1; i++) {
+      run(s, 10);
+      refill(s, id);
+      h.poops = [];
+    }
+    expect(h.animals.length).toBe(3);
+    expect(isBaby(s, h.animals[2])).toBe(true);
+    run(s, T.babyGrow + 1);
+    expect(isBaby(s, h.animals[2])).toBe(false);
+  });
+
+  it('has no baby when hearts drop or the habitat is full', () => {
+    const a = zebraZoo(false);
+    run(a.s, T.babyAfter + 30); // the bowl empties partway through
+    expect(a.h.animals.length).toBe(2);
+
+    const b = zebraZoo(false);
+    addAnimal(b.s, b.id, 'zebra');
+    addAnimal(b.s, b.id, 'zebra');
+    for (let i = 0; i < 30; i++) {
+      run(b.s, 10);
+      refill(b.s, b.id);
+      b.h.poops = [];
+    }
+    expect(b.h.animals.length).toBe(4);
+  });
+});
+
+describe('events', () => {
+  it('starts an event only in a zoo with hearts', () => {
+    const empty = newState();
+    run(empty, T.firstEvent + 5);
+    expect(empty.event).toBeNull();
+    const { s } = zebraZoo();
+    run(s, T.firstEvent + 1);
+    expect(s.event).not.toBeNull();
+  });
+
+  it('awards stars for catching the monkey, and only on a hit', () => {
+    const { s } = zebraZoo(false);
+    s.event = { kind: 'monkey', left: 40, total: 40, x: 12, y: 21, tx: 12, ty: 21 };
+    const before = s.stars;
+    expect(catchMonkey(s, 18, 28)).toBe(false);
+    expect(catchMonkey(s, 12.3, 21.2)).toBe(true);
+    expect(s.stars).toBe(before + T.monkeyStars);
+    expect(s.event).toBeNull();
+  });
+
+  it('sends visitors to a stand in the rain and rewards shelter', () => {
+    const { s } = zebraZoo();
+    placeStand(s, GATE.x + 1, 27);
+    run(s, 8);
+    const wows = s.wows;
+    s.event = { kind: 'rain', left: 30, total: 30, x: 0, y: 0, tx: 0, ty: 0 };
+    for (const v of s.visitors) v.wait = 0;
+    run(s, 12);
+    expect(s.visitors.some(v => v.drank) || s.wows > wows).toBe(true);
+    run(s, 25);
+    expect(s.event).toBeNull();
+  });
+
+  it('brings visitors faster during a school trip', () => {
+    const a = zebraZoo(), b = zebraZoo();
+    b.s.event = { kind: 'trip', left: 60, total: 60, x: 0, y: 0, tx: 0, ty: 0 };
+    a.s.eventT = b.s.eventT = 9999;
+    run(a.s, 50);
+    run(b.s, 50);
+    expect(b.s.wows).toBeGreaterThan(a.s.wows);
+  });
+});
+
+describe('save migration', () => {
+  it('loads a version 1 save and fills in the new fields', () => {
+    const { s } = zebraZoo();
+    run(s, 20);
+    const old = JSON.parse(exportSave(s));
+    old.version = 1;
+    for (const k of ['journal', 'event', 'eventT', 'events', 'seenStars', 'muted']) delete old.state[k];
+    for (const h of old.state.habitats) delete h.loveT;
+    const loaded = importSave(JSON.stringify(old))!;
+    expect(loaded.habitats.length).toBe(1);
+    expect(loaded.habitats[0].loveT).toBe(0);
+    expect(loaded.journal).toEqual([]);
+    expect(loaded.stars).toBe(s.stars);
+    step(loaded); // still runs
+    expect(importSave('{"version":99,"state":{"habitats":[],"stars":0}}')).toBeNull();
   });
 });

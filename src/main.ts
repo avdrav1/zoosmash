@@ -1,15 +1,16 @@
-// Entry point: game loop, touch input, saving, and the first-minute guide.
+// Entry point: game loop, touch input, saving, sound, and the first-minute guide.
 
 import { T, GATE, SPECIES } from './data';
 import type { Biome, FoodId, ItemId, SpeciesId } from './data';
 import {
   newState, step, exportSave, importSave, habitatAt, canPlaceHabitat, placeHabitat, moveHabitat,
   setPath, placeStand, addAnimal, setFood, refill, addItem, scoop, callVet, removeAt, skipGoal,
-  reachableHabitats, key,
+  reachableHabitats, key, bounds, catchMonkey,
 } from './sim';
 import type { State } from './sim';
-import { draw, layout, setDpr } from './view';
-import type { View, Layout } from './view';
+import { draw, layout, setDpr, catOf } from './view';
+import type { View, Layout, Box } from './view';
+import { play, unlockAudio } from './audio';
 
 const SAVE_KEY = 'zoosmash.save';
 const canvas = document.getElementById('game') as HTMLCanvasElement;
@@ -38,8 +39,10 @@ let s: State = loadGame() ?? newState((Date.now() | 0) || 1);
 
 const v: View = {
   w: 0, h: 0, u: 1, tile: 64, camX: 0, camY: 0,
-  tool: 'hand', selected: null, drag: null, hand: null, resetArmed: 0,
+  tool: 'hand', cat: null, selected: null, journal: false, drag: null, hand: null, resetArmed: 0,
 };
+
+const sfx = (name: string): void => play(name, s.muted);
 
 // Keeps the zoo across a page update when the host offers it.
 const hot = (window as unknown as { claude?: { hot?: any } }).claude?.hot;
@@ -52,9 +55,18 @@ hot?.ready?.((d: { save?: string } | undefined) => {
 // ------------------------------------------------------------------ screen
 
 function clampCam(L: Layout): void {
-  const b = T.start, t = v.tile;
+  const b = bounds(s), t = v.tile;
   v.camX = Math.min(v.w / 2 - b.x0 * t, Math.max(v.w / 2 - (b.x1 + 1) * t, v.camX));
   v.camY = Math.min(L.barTop / 2 - b.y0 * t, Math.max(L.barTop / 2 - (b.y1 + 1) * t, v.camY));
+}
+
+/** Centers the zoo, or the gate when the zoo is larger than the screen. */
+function center(): void {
+  const L = layout(s, v), b = bounds(s), t = v.tile;
+  const areaW = (b.x1 - b.x0 + 1) * t, areaH = (b.y1 - b.y0 + 1) * t;
+  v.camX = areaW <= v.w ? (v.w - areaW) / 2 - b.x0 * t : v.w / 2 - (GATE.x + 0.5) * t;
+  v.camY = areaH <= L.barTop ? (L.barTop - areaH) / 2 - b.y0 * t : L.barTop - 4 - (b.y1 + 1) * t;
+  clampCam(L);
 }
 
 function resize(): void {
@@ -67,11 +79,7 @@ function resize(): void {
   setDpr(dpr);
   v.u = Math.min(1.6, Math.max(0.6, Math.min(v.w / 1024, v.h / 768)));
   v.tile = Math.max(40, Math.round(64 * v.u));
-  const L = layout(s, v), b = T.start, t = v.tile;
-  const areaW = (b.x1 - b.x0 + 1) * t, areaH = (b.y1 - b.y0 + 1) * t;
-  v.camX = (v.w - areaW) / 2 - b.x0 * t;
-  // Center the zoo above the build bar; on short screens keep the gate in view.
-  v.camY = areaH <= L.barTop ? (L.barTop - areaH) / 2 - b.y0 * t : L.barTop - 4 - (b.y1 + 1) * t;
+  center();
 }
 
 const tileAt = (x: number, y: number): [number, number] =>
@@ -81,17 +89,22 @@ const tileCenter = (tx: number, ty: number) =>
 
 // ------------------------------------------------------------------- guide
 
+type Spot = { x: number; y: number; down?: boolean };
+
 /** Where the pointing hand goes next, worked out from the zoo itself. */
-function guide(L: Layout): { x: number; y: number; down?: boolean } | null {
+function guide(L: Layout): Spot | null {
   if (s.guideDone) return null;
-  const btn = (id: string) => {
-    const b = L.bar.find(b => b.id === id);
-    return b ? { x: b.x + b.w / 2, y: b.y, down: true } : null;
+  const top = (b: Box | undefined): Spot | null => (b ? { x: b.x + b.w / 2, y: b.y, down: true } : null);
+  // Points at the map once the tool is chosen; before that, at the button that leads to it.
+  const via = (tool: string, spot: Spot): Spot | null => {
+    if (v.tool === tool) return spot;
+    const cat = catOf(tool);
+    if (!cat) return top(L.bar.find(b => b.id === tool));
+    return v.cat === cat ? top(L.tray.find(b => b.id === tool)) : top(L.bar.find(b => b.id === cat));
   };
-  const via = (tool: string, spot: { x: number; y: number; down?: boolean }) => (v.tool === tool ? spot : btn(tool));
 
   const h = s.habitats[0];
-  if (!h) return via('hab:grass', tileCenter(GATE.x + 0.5, T.start.y0 + 3.5));
+  if (!h) return via('hab:grass', tileCenter(GATE.x + 0.5, bounds(s).y0 + 3.5));
   const mid = tileCenter(h.x + 1.5, h.y + 1.5);
   const first = h.animals[0];
   if (!first) return via('animal:zebra', mid);
@@ -103,7 +116,7 @@ function guide(L: Layout): { x: number; y: number; down?: boolean } | null {
     return via('item:' + sp.friend, mid);
   }
   if (!reachableHabitats(s).includes(h)) {
-    if (v.tool !== 'path') return btn('path');
+    if (v.tool !== 'path') return via('path', mid);
     const from = tileCenter(GATE.x, GATE.y - 1);
     const below = h.y + T.habSize <= GATE.y;
     const to = below ? tileCenter(Math.min(h.x + 3, Math.max(h.x, GATE.x)), h.y + T.habSize) : mid;
@@ -116,15 +129,21 @@ function guide(L: Layout): { x: number; y: number; down?: boolean } | null {
 
 // ------------------------------------------------------------------- input
 
+const inside = (b: Box | null, x: number, y: number): boolean =>
+  !!b && x >= b.x && x <= b.x + b.w && y >= b.y && y <= b.y + b.h;
+
 function uiHit(L: Layout, x: number, y: number): string | null {
-  const inside = (b: { x: number; y: number; w: number; h: number }) =>
-    x >= b.x && x <= b.x + b.w && y >= b.y && y <= b.y + b.h;
-  for (const b of L.bar) if (inside(b)) return 'bar:' + b.id;
+  if (L.journal) {
+    if (inside(L.journal.close, x, y)) return 'close';
+    if (inside(L.journal.reset, x, y)) return 'reset';
+    return inside(L.journal.box, x, y) ? 'journal' : 'close'; // a tap outside closes it
+  }
+  for (const b of L.tray) if (inside(b, x, y)) return 'tray:' + b.id;
+  if (inside(L.trayBox, x, y)) return 'tray';
+  for (const b of L.bar) if (inside(b, x, y)) return 'bar:' + b.id;
   if (y >= L.barTop) return 'bar';
-  if (L.skip && inside(L.skip)) return 'skip';
-  if (inside(L.goal)) return 'goal';
-  if (inside(L.reset)) return 'reset';
-  if (inside(L.star)) return 'star';
+  if (inside(L.skip, x, y)) return 'skip';
+  for (const b of [L.goal, L.book, L.sound, L.star]) if (inside(b, x, y)) return b.id;
   return null;
 }
 
@@ -133,28 +152,46 @@ function fx(tx: number, ty: number, icon: string): void {
 }
 
 function uiTap(L: Layout, id: string): void {
-  if (id === 'skip') {
-    skipGoal(s);
+  sfx('tap');
+  if (id === 'close') {
+    v.journal = false;
+    v.resetArmed = 0;
   } else if (id === 'reset') {
     if (v.resetArmed > 0) {
+      const muted = s.muted;
       s = newState((Date.now() | 0) || 1);
-      v.selected = null;
-      v.tool = 'hand';
-      v.resetArmed = 0;
-      resize();
+      s.muted = muted;
+      Object.assign(v, { selected: null, tool: 'hand', cat: null, journal: false, resetArmed: 0 });
+      center();
     } else {
       v.resetArmed = 3; // a second tap within three seconds starts a new zoo
     }
-  } else if (id.startsWith('bar:')) {
-    const b = L.bar.find(b => 'bar:' + b.id === id);
+  } else if (id === 'book') {
+    v.journal = true;
+  } else if (id === 'sound') {
+    s.muted = !s.muted;
+    sfx('tap');
+  } else if (id === 'skip') {
+    skipGoal(s);
+  } else if (id.startsWith('tray:')) {
+    const b = L.tray.find(b => 'tray:' + b.id === id);
     if (!b) return;
     if (b.lock) {
-      const [tx, ty] = tileAt(b.x + b.w / 2, b.y);
-      fx(tx, ty, '🔒');
+      sfx('error');
+      fx(...tileAt(b.x + b.w / 2, b.y), '🔒');
       return;
     }
     v.tool = v.tool === b.id ? 'hand' : b.id;
-    if (v.tool !== 'hand') v.selected = null;
+    v.selected = null;
+  } else if (id.startsWith('bar:')) {
+    const tool = id.slice(4);
+    if (tool.startsWith('cat:')) {
+      v.cat = v.cat === tool ? null : tool;
+    } else {
+      v.tool = v.tool === tool ? 'hand' : tool;
+      v.cat = null;
+      if (v.tool !== 'hand') v.selected = null;
+    }
   }
   saveGame();
 }
@@ -163,38 +200,48 @@ function tapTile(tx: number, ty: number): void {
   const h = habitatAt(s, tx, ty);
   const [kind, arg] = v.tool.split(':');
   let ok = true;
+  let sound = '';
   if (kind === 'hand') {
     if (!h) {
       v.selected = null;
     } else if (scoop(s, h.id, tx - h.x, ty - h.y)) {
       fx(tx, ty, '✨');
+      sound = 'scoop';
     } else if (tx === h.x && ty === h.y + 3 && refill(s, h.id)) {
       fx(tx, ty, '💕');
+      sound = 'feed';
     } else {
       v.selected = v.selected === h.id ? null : h.id;
+      sound = 'tap';
     }
   } else if (kind === 'hab') {
     // Center the habitat on the tap, then nudge it inside the zoo.
-    const b = T.start, n = T.habSize;
+    const b = bounds(s), n = T.habSize;
     const px = Math.min(b.x1 - n + 1, Math.max(b.x0, tx - 1));
     const py = Math.min(b.y1 - n + 1, Math.max(b.y0, ty - 1));
-    const id = placeHabitat(s, px, py, arg as Biome);
-    ok = id > 0;
-    if (ok) v.tool = 'hand';
+    ok = placeHabitat(s, px, py, arg as Biome) > 0;
+    if (ok) Object.assign(v, { tool: 'hand', cat: null });
+    sound = 'place';
   } else if (kind === 'stand') {
     ok = placeStand(s, tx, ty);
     if (ok) v.tool = 'hand';
+    sound = 'place';
   } else if (kind === 'animal') {
     ok = !!h && addAnimal(s, h.id, arg as SpeciesId);
     if (ok) fx(tx, ty, '💕');
+    sound = 'animal';
   } else if (kind === 'food') {
     ok = !!h && setFood(s, h.id, arg as FoodId);
+    sound = 'feed';
   } else if (kind === 'item') {
     ok = !!h && addItem(s, h.id, arg as ItemId);
+    sound = 'place';
   } else if (kind === 'vet') {
     ok = !!h && callVet(s, h.id);
+    sound = 'vet';
   }
   if (!ok) fx(tx, ty, '🚫');
+  sfx(ok ? sound : 'error');
   saveGame();
 }
 
@@ -226,13 +273,14 @@ function paintTo(tx: number, ty: number): void {
   for (let guard = 0; guard < 80 && (x !== tx || y !== ty); guard++) {
     if (x !== tx) x += Math.sign(tx - x);
     else y += Math.sign(ty - y);
-    setPath(s, x, y);
+    if (setPath(s, x, y)) sfx('tap');
   }
   ptr.lastX = tx;
   ptr.lastY = ty;
 }
 
 canvas.addEventListener('pointerdown', e => {
+  unlockAudio();
   if (ptr) return;
   try {
     canvas.setPointerCapture(e.pointerId);
@@ -246,9 +294,11 @@ canvas.addEventListener('pointerdown', e => {
   };
   if (ptr.ui) return;
   if (v.tool === 'path') {
-    setPath(s, tx, ty);
+    if (setPath(s, tx, ty)) sfx('place');
   } else if (v.tool === 'remove') {
-    if (!removeAt(s, tx, ty)) fx(tx, ty, '🚫');
+    const ok = removeAt(s, tx, ty);
+    if (!ok) fx(tx, ty, '🚫');
+    sfx(ok ? 'remove' : 'error');
   } else if (v.tool === 'hand') {
     const h = habitatAt(s, tx, ty);
     if (h) {
@@ -295,10 +345,14 @@ function release(e: PointerEvent, cancelled: boolean): void {
     saveGame();
   } else if (v.drag) {
     if (v.drag.ok) moveHabitat(s, v.drag.habId, v.drag.x, v.drag.y);
+    sfx(v.drag.ok ? 'place' : 'error');
     v.drag = null;
     saveGame();
   } else if (!was.moved) {
-    tapTile(...tileAt(p.x, p.y));
+    // The monkey can be caught with any tool in hand.
+    const fxTile = (p.x - v.camX) / v.tile - 0.5, fyTile = (p.y - v.camY) / v.tile - 0.5;
+    if (catchMonkey(s, fxTile, fyTile)) saveGame();
+    else tapTile(...tileAt(p.x, p.y));
   }
 }
 canvas.addEventListener('pointerup', e => release(e, false));
@@ -309,16 +363,27 @@ canvas.addEventListener('contextmenu', e => e.preventDefault());
 
 let last = 0;
 let acc = 0;
+let plot = '';
 
 function frame(ts: number): void {
   let dt = last ? (ts - last) / 1000 : 0;
   last = ts;
   if (dt > 0.25) dt = 0; // the tab was hidden or stalled: no jump in time
-  acc += dt;
+  if (!v.journal) acc += dt; // the zoo waits while the journal is open
   for (let n = 0; acc >= T.step && n < 5; n++) {
     step(s);
     acc -= T.step;
   }
+  // Sounds for things the simulation reports. A burst of wows plays as one.
+  if (s.events.length) {
+    for (const name of new Set(s.events)) sfx(name);
+    s.events.length = 0;
+  }
+  // Recenter when a new plot opens.
+  const b = bounds(s), plotNow = `${b.x0},${b.y0},${b.x1},${b.y1}`;
+  if (plot && plot !== plotNow) center();
+  plot = plotNow;
+
   if (v.resetArmed > 0) v.resetArmed -= dt;
   const L = layout(s, v);
   v.hand = guide(L);

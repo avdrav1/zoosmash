@@ -1,7 +1,7 @@
 // The simulation: all game state and rules. Nothing here touches the canvas.
 // Time advances only through step(), in fixed steps of T.step seconds.
 
-import { T, GATE, SPECIES, FOODS, ITEMS, GOALS } from './data';
+import { T, GATE, SPECIES, FOODS, ITEMS, GOALS, BIOMES, PLOTS } from './data';
 import type { Biome, FoodId, ItemId, SpeciesId } from './data';
 
 export interface Animal {
@@ -11,6 +11,7 @@ export interface Animal {
   zero: number; // seconds spent at zero hearts
   sick: number; // seconds spent sick
   boost: number; // seconds left of the post-Vet one-heart floor
+  born?: number; // game time of birth, for babies
 }
 
 export interface Habitat {
@@ -24,6 +25,7 @@ export interface Habitat {
   items: ItemId[];
   poops: { x: number; y: number }[]; // offsets inside the habitat
   poopT: number;
+  loveT: number; // seconds two animals have both held three hearts
 }
 
 export interface Visitor {
@@ -67,6 +69,22 @@ export interface State {
   spawnT: number;
   fx: { x: number; y: number; icon: string; t: number }[];
   guideDone: boolean;
+  journal: SpeciesId[]; // stickers earned, in order
+  event: ZooEvent | null;
+  eventT: number; // seconds until the next event
+  events: string[]; // things that just happened, for sound; the game loop drains it
+  seenStars: number;
+  muted: boolean;
+}
+
+export interface ZooEvent {
+  kind: 'monkey' | 'rain' | 'trip';
+  left: number;
+  total: number;
+  x: number; // the monkey's position and target
+  y: number;
+  tx: number;
+  ty: number;
 }
 
 export const key = (x: number, y: number): string => x + ',' + y;
@@ -76,6 +94,7 @@ export function newState(seed = 1): State {
     seed, nextId: 1, time: 0, stars: 0, wows: 0, goal: 0, goalBase: 0,
     habitats: [], paths: {}, stands: [], visitors: [], extras: [], vets: [],
     spawnT: 5, fx: [], guideDone: false,
+    journal: [], event: null, eventT: T.firstEvent, events: [], seenStars: 0, muted: false,
   };
 }
 
@@ -91,12 +110,26 @@ function addFx(s: State, x: number, y: number, icon: string): void {
   s.fx.push({ x, y, icon, t: 1.2 });
 }
 
+function emit(s: State, name: string): void {
+  s.events.push(name);
+  if (s.events.length > 40) s.events.shift();
+}
+
 // ---------------------------------------------------------------- queries
 
 export const unlocked = (s: State, stars: number): boolean => s.stars >= stars;
 
-export function inBounds(x: number, y: number): boolean {
-  const b = T.start;
+/** The unlocked part of the map. It grows with lifetime stars. */
+export function bounds(s: State): { x0: number; y0: number; x1: number; y1: number } {
+  let b = PLOTS[0];
+  for (const p of PLOTS) if (s.stars >= p.stars) b = p;
+  return b;
+}
+
+export const isBaby = (s: State, a: Animal): boolean => a.born != null && s.time - a.born < T.babyGrow;
+
+export function inBounds(s: State, x: number, y: number): boolean {
+  const b = bounds(s);
   return x >= b.x0 && x <= b.x1 && y >= b.y0 && y <= b.y1;
 }
 
@@ -109,7 +142,7 @@ export function standAt(s: State, x: number, y: number) {
 }
 
 function tileFree(s: State, x: number, y: number, ignoreHab = 0): boolean {
-  if (!inBounds(x, y)) return false;
+  if (!inBounds(s, x, y)) return false;
   if (x === GATE.x && y === GATE.y) return false;
   if (s.paths[key(x, y)]) return false;
   if (standAt(s, x, y)) return false;
@@ -222,9 +255,9 @@ export function reachableHabitats(s: State): Habitat[] {
 // ---------------------------------------------------------------- actions
 
 export function placeHabitat(s: State, x: number, y: number, biome: Biome): number {
-  if (!canPlaceHabitat(s, x, y)) return 0;
+  if (!unlocked(s, BIOMES[biome].unlock) || !canPlaceHabitat(s, x, y)) return 0;
   const id = s.nextId++;
-  s.habitats.push({ id, x, y, biome, animals: [], food: null, bowl: 0, items: [], poops: [], poopT: 0 });
+  s.habitats.push({ id, x, y, biome, animals: [], food: null, bowl: 0, items: [], poops: [], poopT: 0, loveT: 0 });
   return id;
 }
 
@@ -275,6 +308,7 @@ export function refill(s: State, habId: number): boolean {
 export function addItem(s: State, habId: number, item: ItemId): boolean {
   const h = s.habitats.find(h => h.id === habId);
   if (!h || !unlocked(s, ITEMS[item].unlock) || h.items.includes(item)) return false;
+  if (h.items.length >= T.itemMax) h.items.shift(); // the oldest toy makes room
   h.items.push(item);
   return true;
 }
@@ -312,6 +346,18 @@ export function removeAt(s: State, x: number, y: number): boolean {
   if (!h) return false;
   if (h.animals.length) h.animals.pop();
   else s.habitats.splice(s.habitats.indexOf(h), 1);
+  return true;
+}
+
+/** Catches the escaped monkey if the tap lands on it. Coordinates are in tiles. */
+export function catchMonkey(s: State, x: number, y: number): boolean {
+  const e = s.event;
+  if (!e || e.kind !== 'monkey' || Math.hypot(e.x - x, e.y - y) > 0.9) return false;
+  s.stars += T.monkeyStars;
+  addFx(s, e.x, e.y - 0.5, '⭐');
+  emit(s, 'catch');
+  s.event = null;
+  s.eventT = T.eventEvery + rnd(s) * T.eventJitter;
   return true;
 }
 
@@ -366,8 +412,9 @@ function leave(s: State, v: Visitor): void {
 
 function choose(s: State, v: Visitor): void {
   const fx = Math.round(v.x), fy = Math.round(v.y);
-  if (!v.drank && v.age >= T.thirstyAt) {
-    setBubble(v, '🥤');
+  const rain = s.event?.kind === 'rain';
+  if (!v.drank && (rain || v.age >= T.thirstyAt)) {
+    setBubble(v, rain ? '☔' : '🥤');
     const r = routeTo(s, fx, fy, (x, y) => s.stands.some(st => Math.abs(st.x - x) + Math.abs(st.y - y) === 1));
     if (!r) return leave(s, v);
     v.goal = 'stand';
@@ -397,6 +444,14 @@ function arrive(s: State, v: Visitor): void {
     v.wait = T.drinkSecs;
     v.drank = true;
     v.seen = []; // a drink refreshes the visitor for a second round of wows
+    if (s.event?.kind === 'rain') {
+      // Shelter from the rain earns a star.
+      setBubble(v, '🤩');
+      s.stars++;
+      s.wows++;
+      addFx(s, v.x, v.y - 0.8, '⭐');
+      emit(s, 'wow');
+    }
   } else {
     v.mode = 'view';
     v.wait = T.viewSecs;
@@ -408,6 +463,7 @@ function arrive(s: State, v: Visitor): void {
         s.stars++;
         s.wows++;
         addFx(s, v.x, v.y - 0.8, '⭐');
+        emit(s, 'wow');
       }
     }
   }
@@ -489,6 +545,7 @@ function stepVets(s: State, dt: number): void {
         a.sick = 0;
         a.boost = T.boostSecs;
         addFx(s, tx, ty - 0.5, '💖');
+        emit(s, 'heal');
       }
       v.animalId = null;
     }
@@ -501,8 +558,46 @@ function checkGoal(s: State): void {
   if (!g || !p || p[0] < p[1]) return;
   s.stars += g.stars;
   addFx(s, GATE.x, GATE.y - 1, '🎉');
+  emit(s, 'goal');
   s.goal++;
   s.goalBase = s.wows;
+}
+
+/** Star counts at which something new unlocks. */
+const THRESHOLDS = [...Object.values(SPECIES).map(sp => sp.unlock), ...PLOTS.map(p => p.stars)].filter(n => n > 0);
+
+function startEvent(s: State): void {
+  const kinds: ZooEvent['kind'][] = ['monkey', 'trip'];
+  if (s.stands.length) kinds.push('rain'); // rain needs somewhere to shelter
+  const kind = kinds[Math.floor(rnd(s) * kinds.length)];
+  const total = kind === 'monkey' ? T.monkeySecs : kind === 'rain' ? T.rainSecs : T.tripSecs;
+  s.event = { kind, left: total, total, x: GATE.x, y: GATE.y - 1, tx: GATE.x, ty: GATE.y - 1 };
+  emit(s, kind);
+  if (kind === 'rain') for (const v of s.visitors) if (v.mode === 'view') v.wait = 0;
+}
+
+function stepEvent(s: State, dt: number): void {
+  const e = s.event;
+  if (!e) {
+    if (totalHearts(s) > 0 && (s.eventT -= dt) <= 0) startEvent(s);
+    return;
+  }
+  e.left -= dt;
+  if (e.kind === 'monkey') {
+    const dx = e.tx - e.x, dy = e.ty - e.y, d = Math.hypot(dx, dy), m = T.monkeySpeed * dt;
+    if (d <= m) {
+      const b = bounds(s);
+      e.tx = b.x0 + Math.floor(rnd(s) * (b.x1 - b.x0 + 1));
+      e.ty = b.y0 + Math.floor(rnd(s) * (b.y1 - b.y0 + 1));
+    } else {
+      e.x += (dx / d) * m;
+      e.y += (dy / d) * m;
+    }
+  }
+  if (e.left <= 0) {
+    s.event = null;
+    s.eventT = T.eventEvery + rnd(s) * T.eventJitter;
+  }
 }
 
 /** Advances the whole zoo by one fixed step. */
@@ -531,14 +626,39 @@ export function step(s: State): void {
           if (a.zero >= T.sickAfter) {
             a.status = 'sick';
             a.sick = 0;
+            emit(s, 'sick');
           }
         } else {
           a.zero = 0;
         }
       } else if (a.status === 'sick') {
         a.sick += dt;
-        if (a.sick >= T.dieAfter) a.status = 'dead';
+        if (a.sick >= T.dieAfter) {
+          a.status = 'dead';
+          emit(s, 'dead');
+        }
       }
+    }
+
+    // Stickers: the first time a species reaches three hearts.
+    const first = h.animals[0];
+    if (first && baseHearts(h) === 3 && !s.journal.includes(first.species) && h.animals.some(a => a.status === 'ok')) {
+      s.journal.push(first.species);
+      addFx(s, h.x + 1.5, h.y + 0.6, 'book');
+      emit(s, 'sticker');
+    }
+
+    // Babies: two animals that both hold three hearts long enough, if there is room.
+    if (first && h.animals.length < T.habMax && h.animals.filter(a => hearts(h, a) === 3).length >= 2) {
+      h.loveT += dt;
+      if (h.loveT >= T.babyAfter) {
+        h.loveT = 0;
+        h.animals.push({ id: s.nextId++, species: first.species, status: 'ok', zero: 0, sick: 0, boost: 0, born: s.time });
+        addFx(s, h.x + 1.5, h.y + 1.5, '💕');
+        emit(s, 'baby');
+      }
+    } else {
+      h.loveT = 0;
     }
   }
 
@@ -547,7 +667,8 @@ export function step(s: State): void {
   s.spawnT -= dt;
   if (s.spawnT <= 0) {
     spawn(s);
-    s.spawnT = Math.max(T.spawnMin, T.spawnBase - T.spawnPerHeart * totalHearts(s));
+    s.spawnT = Math.max(T.spawnMin, T.spawnBase - T.spawnPerHeart * totalHearts(s))
+      * (s.event?.kind === 'trip' ? T.tripRate : 1);
   }
   for (const v of s.visitors) stepVisitor(s, v, dt);
   if (s.visitors.some(v => v.mode === 'gone')) s.visitors = s.visitors.filter(v => v.mode !== 'gone');
@@ -562,6 +683,15 @@ export function step(s: State): void {
   }
 
   checkGoal(s);
+  stepEvent(s, dt);
+
+  if (s.stars !== s.seenStars) {
+    if (THRESHOLDS.some(n => n > s.seenStars && n <= s.stars)) {
+      addFx(s, GATE.x, GATE.y - 2, '🎉');
+      emit(s, 'unlock');
+    }
+    s.seenStars = s.stars;
+  }
 
   for (const f of s.fx) f.t -= dt;
   if (s.fx.length && s.fx[0].t <= 0) s.fx = s.fx.filter(f => f.t > 0);
@@ -569,7 +699,7 @@ export function step(s: State): void {
 
 // ------------------------------------------------------------------- save
 
-const SAVE_VERSION = 1;
+const SAVE_VERSION = 2;
 
 export function exportSave(s: State): string {
   return JSON.stringify({ version: SAVE_VERSION, state: s });
@@ -580,11 +710,16 @@ export function importSave(raw: string): State | null {
   try {
     const data = JSON.parse(raw);
     if (!data || typeof data !== 'object' || !data.state) return null;
-    // Future versions: migrate data.state step by step until it matches SAVE_VERSION.
-    if (data.version !== SAVE_VERSION) return null;
     const st = data.state as State;
     if (!Array.isArray(st.habitats) || typeof st.stars !== 'number') return null;
-    return { ...newState(st.seed), ...st };
+    if (data.version !== 1 && data.version !== SAVE_VERSION) return null;
+    // newState() supplies every field added since the save was written (version 1
+    // had no journal, events, or sound setting).
+    const s: State = { ...newState(st.seed), ...st };
+    for (const h of s.habitats) h.loveT = h.loveT ?? 0;
+    if (data.version === 1) s.seenStars = s.stars; // no fanfare for unlocks already earned
+    s.events = [];
+    return s;
   } catch {
     return null;
   }

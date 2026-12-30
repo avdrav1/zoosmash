@@ -1,11 +1,11 @@
 // Drawing and screen layout. Reads state, never changes it.
 
 import { T, GATE, BIOMES, SPECIES, FOODS, ITEMS, GOALS } from './data';
-import type { FoodId, ItemId, SpeciesId } from './data';
-import { hearts, needs, goalProgress } from './sim';
-import { walkable, habitatAt, standAt } from './sim';
+import type { Biome, FoodId, ItemId, SpeciesId } from './data';
+import { hearts, needs, goalProgress, walkable, habitatAt, standAt, bounds, isBaby } from './sim';
 import type { State, Habitat } from './sim';
 import { ART, INK } from './art';
+import { FACTS } from './facts';
 
 export interface View {
   w: number;
@@ -15,33 +15,44 @@ export interface View {
   camX: number;
   camY: number;
   tool: string;
+  cat: string | null; // open build-bar tray
   selected: number | null; // habitat id shown in the panel
+  journal: boolean; // journal screen open
   drag: { habId: number; x: number; y: number; ok: boolean } | null;
   hand: { x: number; y: number; down?: boolean } | null; // where the guide hand points
   resetArmed: number; // seconds left to confirm a new zoo
 }
 
-export interface Btn {
-  id: string;
+export interface Box {
   x: number;
   y: number;
   w: number;
   h: number;
+}
+
+export interface Btn extends Box {
+  id: string;
   icon: string;
   lock?: number;
 }
 
 export interface Layout {
   bar: Btn[];
+  tray: Btn[];
+  trayBox: Box | null;
   barTop: number;
   star: Btn;
-  reset: Btn;
+  book: Btn;
+  sound: Btn;
   goal: Btn;
   skip: Btn | null;
+  event: Box | null;
+  journal: { box: Box; close: Btn; reset: Btn; cards: (Box & { id: SpeciesId })[] } | null;
 }
 
 const PATH = '#ecd9a6';
 const VISITORS = ['🧒', '👧', '👦', '👩', '👨', '👵'];
+const EVENT_ICON = { monkey: '🐒', rain: '☔', trip: '🚌' };
 
 // --------------------------------------------------------------- sprites
 
@@ -56,7 +67,7 @@ export function setDpr(d: number): void {
 
 /**
  * The one place art is drawn. Each icon is rendered once to an offscreen
- * canvas and reused. Replace this function to swap emoji for real art.
+ * canvas and reused. Icons without drawn art fall back to emoji.
  */
 export function sprite(
   ctx: CanvasRenderingContext2D, icon: string, cx: number, cy: number, size: number, alpha = 1, rot = 0, flip = false,
@@ -118,7 +129,7 @@ function rr(ctx: CanvasRenderingContext2D, x: number, y: number, w: number, h: n
   ctx.closePath();
 }
 
-function card(ctx: CanvasRenderingContext2D, b: { x: number; y: number; w: number; h: number }, fill = '#fff9ea', stroke = INK, lift = 3): void {
+function card(ctx: CanvasRenderingContext2D, b: Box, fill = '#fff9ea', stroke = INK, lift = 3): void {
   const r = Math.min(16, b.h / 3.2);
   rr(ctx, b.x, b.y + lift, b.w, b.h, r);
   ctx.fillStyle = 'rgba(60,40,20,0.28)';
@@ -131,56 +142,127 @@ function card(ctx: CanvasRenderingContext2D, b: { x: number; y: number; w: numbe
   ctx.stroke();
 }
 
+function setFont(ctx: CanvasRenderingContext2D, size: number, weight = 800): void {
+  ctx.font = `${weight} ${Math.round(size)}px ui-rounded,"Arial Rounded MT Bold",system-ui,sans-serif`;
+}
+
 function label(ctx: CanvasRenderingContext2D, text: string, x: number, y: number, size: number, align: CanvasTextAlign = 'left'): void {
-  ctx.font = `800 ${Math.round(size)}px ui-rounded,"Arial Rounded MT Bold",system-ui,sans-serif`;
+  setFont(ctx, size);
   ctx.textAlign = align;
   ctx.textBaseline = 'middle';
   ctx.fillStyle = INK;
   ctx.fillText(text, x, y);
 }
 
+/** Draws centered, wrapped text and returns nothing; used for journal facts. */
+function wrapped(ctx: CanvasRenderingContext2D, text: string, cx: number, y: number, maxW: number, size: number): void {
+  setFont(ctx, size, 600);
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'top';
+  ctx.fillStyle = INK;
+  let lineText = '';
+  for (const word of text.split(' ')) {
+    const next = lineText ? lineText + ' ' + word : word;
+    if (lineText && ctx.measureText(next).width > maxW) {
+      ctx.fillText(lineText, cx, y);
+      y += size * 1.25;
+      lineText = word;
+    } else {
+      lineText = next;
+    }
+  }
+  if (lineText) ctx.fillText(lineText, cx, y);
+}
+
 // ---------------------------------------------------------------- layout
 
-export function toolList(s: State): { id: string; icon: string; lock?: number }[] {
-  const L: { id: string; icon: string; lock?: number }[] = [
-    { id: 'hand', icon: '✋' },
-    { id: 'hab:grass', icon: 'hab:grass' },
-    { id: 'path', icon: 'path' },
-    { id: 'stand', icon: 'stand' },
-  ];
-  for (const id of Object.keys(SPECIES) as SpeciesId[]) {
-    const sp = SPECIES[id];
-    L.push({ id: 'animal:' + id, icon: sp.icon, lock: s.stars < sp.unlock ? sp.unlock : 0 });
-  }
-  for (const id of Object.keys(FOODS) as FoodId[])
-    if (s.stars >= FOODS[id].unlock) L.push({ id: 'food:' + id, icon: FOODS[id].icon });
-  for (const id of Object.keys(ITEMS) as ItemId[])
-    if (s.stars >= ITEMS[id].unlock) L.push({ id: 'item:' + id, icon: ITEMS[id].icon });
-  L.push({ id: 'vet', icon: '👩‍⚕️' }, { id: 'remove', icon: '❌' });
-  return L;
+const CAT_ICON: Record<string, string> = { 'cat:hab': 'hab:grass', 'cat:animal': 'paw', 'cat:food': 'cat:food', 'cat:item': 'ball' };
+
+/** The tray a tool lives in, or null for tools that sit on the bar itself. */
+export function catOf(tool: string): string | null {
+  const kind = tool.split(':')[0];
+  return kind === 'hab' || kind === 'animal' || kind === 'food' || kind === 'item' ? 'cat:' + kind : null;
+}
+
+function iconOf(tool: string): string {
+  const [kind, arg] = tool.split(':');
+  if (kind === 'animal') return SPECIES[arg as SpeciesId].icon;
+  if (kind === 'food') return FOODS[arg as FoodId].icon;
+  if (kind === 'item') return ITEMS[arg as ItemId].icon;
+  return tool;
+}
+
+function trayOptions(s: State, cat: string): { id: string; icon: string; lock?: number }[] {
+  const lock = (n: number) => (s.stars < n ? n : 0);
+  if (cat === 'cat:hab') return (Object.keys(BIOMES) as Biome[]).map(b => ({ id: 'hab:' + b, icon: 'hab:' + b, lock: lock(BIOMES[b].unlock) }));
+  if (cat === 'cat:animal') return (Object.keys(SPECIES) as SpeciesId[]).map(k => ({ id: 'animal:' + k, icon: SPECIES[k].icon, lock: lock(SPECIES[k].unlock) }));
+  if (cat === 'cat:food') return (Object.keys(FOODS) as FoodId[]).map(k => ({ id: 'food:' + k, icon: FOODS[k].icon, lock: lock(FOODS[k].unlock) }));
+  return (Object.keys(ITEMS) as ItemId[]).map(k => ({ id: 'item:' + k, icon: ITEMS[k].icon, lock: lock(ITEMS[k].unlock) }));
 }
 
 export function layout(s: State, v: View): Layout {
   const u = v.u;
-  const tools = toolList(s);
   const gap = 6;
-  const size = Math.max(44, Math.min(64 * u, (v.w - gap) / tools.length - gap));
+  const ids = ['hand', 'cat:hab', 'path', 'stand', 'cat:animal', 'cat:food', 'cat:item', 'vet', 'remove'];
+  const size = Math.max(48, Math.min(68 * u, (v.w - gap) / ids.length - gap));
   const barH = size + gap * 2;
-  let x = (v.w - (tools.length * (size + gap) - gap)) / 2;
-  const bar = tools.map(t => {
-    const b: Btn = { ...t, x, y: v.h - barH + gap, w: size, h: size };
+  const barTop = v.h - barH;
+  const row = (n: number) => (v.w - (n * (size + gap) - gap)) / 2;
+
+  let x = row(ids.length);
+  const bar = ids.map(id => {
+    const mine = catOf(v.tool) === id;
+    const icon = id === 'hand' ? '✋' : id === 'vet' ? '👩‍⚕️' : id === 'remove' ? '❌'
+      : CAT_ICON[id] ? (mine ? iconOf(v.tool) : CAT_ICON[id]) : id;
+    const b: Btn = { id, icon, x, y: barTop + gap, w: size, h: size };
     x += size + gap;
     return b;
   });
+
+  let tray: Btn[] = [];
+  let trayBox: Box | null = null;
+  if (v.cat) {
+    const opts = trayOptions(s, v.cat);
+    const ts = Math.max(48, Math.min(size, (v.w - 24 - gap) / opts.length - gap));
+    let tx = (v.w - (opts.length * (ts + gap) - gap)) / 2;
+    const ty = barTop - ts - 16;
+    trayBox = { x: tx - 10, y: ty - 8, w: opts.length * (ts + gap) - gap + 20, h: ts + 18 };
+    tray = opts.map(o => {
+      const b: Btn = { ...o, x: tx, y: ty, w: ts, h: ts };
+      tx += ts + gap;
+      return b;
+    });
+  }
+
   const b48 = Math.max(48, 48 * u);
   const star: Btn = { id: 'star', icon: '⭐', x: 8, y: 8, w: Math.max(104, 104 * u), h: b48 };
-  const reset: Btn = { id: 'reset', icon: '🔄', x: 8, y: star.y + star.h + 8, w: b48, h: b48 };
+  const book: Btn = { id: 'book', icon: 'book', x: 8, y: star.y + star.h + 8, w: b48, h: b48 };
+  const sound: Btn = { id: 'sound', icon: s.muted ? 'mute' : 'sound', x: book.x + b48 + 8, y: book.y, w: b48, h: b48 };
   const gw = Math.max(190, 190 * u);
   const goal: Btn = { id: 'goal', icon: '', x: v.w - gw - 8, y: 8, w: gw, h: b48 + 12 };
   const skip: Btn | null = s.goal < GOALS.length
     ? { id: 'skip', icon: '⏭️', x: goal.x + goal.w - b48 - 6, y: goal.y + 6, w: b48, h: b48 }
     : null;
-  return { bar, barTop: v.h - barH, star, reset, goal, skip };
+  const event: Box | null = s.event ? { x: goal.x, y: goal.y + goal.h + 10, w: goal.w, h: 44 } : null;
+
+  let journal: Layout['journal'] = null;
+  if (v.journal) {
+    const bw = Math.min(v.w - 16, 980), bh = Math.min(v.h - 16, 720);
+    const box = { x: (v.w - bw) / 2, y: (v.h - bh) / 2, w: bw, h: bh };
+    const pad = 12, head = 68;
+    const all = Object.keys(SPECIES) as SpeciesId[];
+    const cols = 4, rows = Math.ceil(all.length / cols);
+    const cw = (bw - pad * (cols + 1)) / cols, ch = (bh - head - pad * (rows + 1)) / rows;
+    journal = {
+      box,
+      close: { id: 'close', icon: '❌', x: box.x + bw - 62, y: box.y + 8, w: 54, h: 54 },
+      reset: { id: 'reset', icon: '🔄', x: box.x + 10, y: box.y + 8, w: 54, h: 54 },
+      cards: all.map((id, i) => ({
+        id, x: box.x + pad + (i % cols) * (cw + pad), y: box.y + head + pad + Math.floor(i / cols) * (ch + pad), w: cw, h: ch,
+      })),
+    };
+  }
+  return { bar, tray, trayBox, barTop, star, book, sound, goal, skip, event, journal };
 }
 
 // ------------------------------------------------------------------ draw
@@ -200,10 +282,12 @@ function drawHabitat(ctx: CanvasRenderingContext2D, s: State, v: View, h: Habita
   ctx.fill();
   ctx.save();
   ctx.clip();
-  ctx.fillStyle = 'rgba(255,255,255,0.17)';
+  ctx.fillStyle = h.biome === 'water' ? 'rgba(255,255,255,0.3)' : 'rgba(255,255,255,0.2)';
   for (let i = 0; i < 4; i++) {
+    const px = x + w * (0.15 + 0.007 * hash(h.id + i, i * 7));
+    const py = y + w * (0.2 + 0.0065 * hash(i * 13, h.id + i)) + (h.biome === 'water' ? Math.sin(s.time * 1.5 + i) * t * 0.05 : 0);
     ctx.beginPath();
-    ctx.ellipse(x + w * (0.15 + 0.007 * hash(h.id + i, i * 7)), y + w * (0.2 + 0.0065 * hash(i * 13, h.id + i)), t * 0.55, t * 0.2, 0, 0, Math.PI * 2);
+    ctx.ellipse(px, py, t * 0.55, t * (h.biome === 'water' ? 0.08 : 0.2), 0, 0, Math.PI * 2);
     ctx.fill();
   }
   ctx.restore();
@@ -257,30 +341,31 @@ function drawHabitat(ctx: CanvasRenderingContext2D, s: State, v: View, h: Habita
   });
   for (const p of h.poops) sprite(ctx, '💩', ...at(p.x, p.y), t * 0.42);
 
-  // Animals.
+  // Animals. Babies are drawn smaller.
   h.animals.forEach((a, i) => {
     const icon = SPECIES[a.species].icon;
-    const n = hearts(h, a);
+    const k = isBaby(s, a) ? 0.6 : 1;
+    const hrt = hearts(h, a);
     if (a.status === 'dead') {
-      const [ax, ay] = at(0.75 + i * 0.85, 2.1);
-      sprite(ctx, icon, ax, ay + t * 0.15, t * 0.8, 0.6, Math.PI / 2);
+      const [ax, ay] = at(0.75 + i * 0.7, 2.1);
+      sprite(ctx, icon, ax, ay + t * 0.15, t * 0.8 * k, 0.6, Math.PI / 2);
       sprite(ctx, '😇', ax, ay - t * 0.45, t * 0.42);
     } else if (a.status === 'sick') {
-      const [ax, ay] = at(0.75 + i * 0.85, 2.1);
-      shadow(ctx, ax, ay + t * 0.36, t * 0.3);
-      sprite(ctx, icon, ax, ay, t * 0.8);
+      const [ax, ay] = at(0.75 + i * 0.7, 2.1);
+      shadow(ctx, ax, ay + t * 0.36, t * 0.3 * k);
+      sprite(ctx, icon, ax, ay, t * 0.8 * k);
       sprite(ctx, '🤢', ax + t * 0.36, ay - t * 0.42, t * 0.36);
-    } else if (n === 0) {
+    } else if (hrt === 0) {
       const [ax, ay] = at(2.35 - i * 0.2, 0.3 + i * 0.1); // hiding by the shelter
-      sprite(ctx, icon, ax, ay, t * 0.55, 0.5);
+      sprite(ctx, icon, ax, ay, t * 0.55 * k, 0.5);
     } else {
       const ph = s.time * 0.25 + a.id * 2.1;
       const px = 0.7 + 1.6 * (0.5 + 0.5 * Math.sin(ph));
       const py = 0.95 + 1.4 * (0.5 + 0.5 * Math.sin(s.time * 0.19 + a.id * 1.3 + 1));
       const hop = Math.abs(Math.sin(s.time * 3 + a.id)) * t * 0.05;
       const ax = x + (px + 0.5) * t, ay = y + (py + 0.5) * t;
-      shadow(ctx, ax, ay + t * 0.36, t * 0.3);
-      sprite(ctx, icon, ax, ay - hop, t * 0.88, 1, 0, Math.cos(ph) < 0);
+      shadow(ctx, ax, ay + t * 0.36 * k, t * 0.3 * k);
+      sprite(ctx, icon, ax, ay - hop, t * 0.88 * k, 1, 0, Math.cos(ph) < 0);
     }
   });
 
@@ -300,7 +385,8 @@ function drawPanel(ctx: CanvasRenderingContext2D, v: View, L: Layout, h: Habitat
   const cy = y + ht / 2;
   const first = h.animals[0];
   if (!first) {
-    sprite(ctx, '❔', x + 34 * u, cy, 34 * u);
+    sprite(ctx, '❔', x + 34 * u, cy, 30 * u);
+    sprite(ctx, 'paw', x + 80 * u, cy, 28 * u, 0.5);
     return;
   }
   const sp = SPECIES[first.species];
@@ -310,18 +396,14 @@ function drawPanel(ctx: CanvasRenderingContext2D, v: View, L: Layout, h: Habitat
 
   const nd = needs(h)!;
   const slots: [boolean, () => void][] = [
-    [nd.biome, () => {
-      rr(ctx, -13 * u, -13 * u, 26 * u, 26 * u, 6 * u);
-      ctx.fillStyle = BIOMES[sp.biome].color;
-      ctx.fill();
-    }],
-    [nd.food, () => sprite(ctx, FOODS[sp.food].icon, 0, 0, 26 * u)],
+    [nd.biome, () => sprite(ctx, 'hab:' + sp.biome, 0, 0, 24 * u)],
+    [nd.food, () => sprite(ctx, FOODS[sp.food].icon, 0, 0, 24 * u)],
     [nd.friend, () => {
       if (sp.friend === 'buddy') {
-        sprite(ctx, sp.icon, -7 * u, 0, 20 * u);
-        sprite(ctx, sp.icon, 7 * u, 0, 20 * u);
+        sprite(ctx, sp.icon, -7 * u, 0, 18 * u);
+        sprite(ctx, sp.icon, 7 * u, 0, 18 * u);
       } else {
-        sprite(ctx, ITEMS[sp.friend].icon, 0, 0, 26 * u);
+        sprite(ctx, ITEMS[sp.friend].icon, 0, 0, 24 * u);
       }
     }],
   ];
@@ -360,7 +442,7 @@ function drawGoal(ctx: CanvasRenderingContext2D, s: State, v: View, L: Layout): 
     return;
   }
   const p = goalProgress(s)!;
-  let x = b.x + 24 * u;
+  const x = b.x + 24 * u;
   if (g.kind === 'hearts') {
     sprite(ctx, SPECIES[g.species].icon, x, cy - 8 * u, 28 * u);
     for (let i = 0; i < g.n; i++) sprite(ctx, '❤️', x + (26 + i * 17) * u, cy - 8 * u, 14 * u, i < p[0] ? 1 : 0.25);
@@ -376,14 +458,69 @@ function drawGoal(ctx: CanvasRenderingContext2D, s: State, v: View, L: Layout): 
   }
 }
 
+function drawButton(ctx: CanvasRenderingContext2D, bt: Btn, on: boolean): void {
+  const box = on ? { ...bt, y: bt.y - 4 } : bt;
+  card(ctx, box, on ? '#ffe27a' : '#fff9ea', on ? '#c77700' : INK, on ? 6 : 3);
+  const cx = box.x + box.w / 2, cy = box.y + box.h / 2;
+  if (bt.lock) {
+    sprite(ctx, bt.icon, cx, cy - bt.h * 0.12, bt.w * 0.55, 0.35);
+    sprite(ctx, '🔒', cx - bt.w * 0.26, cy + bt.h * 0.27, bt.w * 0.26);
+    label(ctx, String(bt.lock), cx + bt.w * 0.02, cy + bt.h * 0.29, bt.w * 0.24, 'center');
+    sprite(ctx, '⭐', cx + bt.w * 0.29, cy + bt.h * 0.27, bt.w * 0.24);
+  } else {
+    sprite(ctx, bt.icon, cx, cy, bt.w * 0.6);
+  }
+}
+
+function drawJournal(ctx: CanvasRenderingContext2D, s: State, v: View, J: NonNullable<Layout['journal']>): void {
+  ctx.fillStyle = 'rgba(40,30,20,0.55)';
+  ctx.fillRect(0, 0, v.w, v.h);
+  card(ctx, J.box, '#f6e6c8', INK, 6);
+  sprite(ctx, 'book', J.box.x + J.box.w / 2 - 78, J.box.y + 36, 34);
+  label(ctx, 'Journal', J.box.x + J.box.w / 2 - 50, J.box.y + 37, 28);
+  label(ctx, `${s.journal.length}/${J.cards.length}`, J.box.x + J.box.w / 2 + 70, J.box.y + 38, 18);
+  card(ctx, J.close);
+  sprite(ctx, '❌', J.close.x + J.close.w / 2, J.close.y + J.close.h / 2, J.close.w * 0.5);
+  card(ctx, J.reset, v.resetArmed > 0 ? '#ffb3ae' : '#fff9ea');
+  sprite(ctx, v.resetArmed > 0 ? '❗' : '🔄', J.reset.x + J.reset.w / 2, J.reset.y + J.reset.h / 2, J.reset.w * 0.55);
+
+  for (const c of J.cards) {
+    const sp = SPECIES[c.id];
+    const got = s.journal.includes(c.id);
+    card(ctx, c, got ? '#fffdf5' : '#eadbbd', INK, 3);
+    const cx = c.x + c.w / 2;
+    const art = Math.min(c.w * 0.55, c.h * 0.36);
+    if (got) {
+      sprite(ctx, '⭐', c.x + 20, c.y + 20, 20);
+      sprite(ctx, sp.icon, cx, c.y + c.h * 0.25, art);
+      label(ctx, sp.name, cx, c.y + c.h * 0.55, Math.max(15, Math.min(22, c.w * 0.1)), 'center');
+      wrapped(ctx, FACTS[c.id], cx, c.y + c.h * 0.63, c.w - 22, Math.max(12, Math.min(16, c.w * 0.07)));
+    } else {
+      sprite(ctx, sp.icon, cx, c.y + c.h * 0.3, art, 0.16);
+      sprite(ctx, '❔', cx, c.y + c.h * 0.3, art * 0.5);
+      if (s.stars < sp.unlock) {
+        sprite(ctx, '🔒', cx - 24, c.y + c.h * 0.68, 26);
+        label(ctx, String(sp.unlock), cx + 2, c.y + c.h * 0.69, 20, 'center');
+        sprite(ctx, '⭐', cx + 30, c.y + c.h * 0.68, 24);
+      } else {
+        for (let i = 0; i < 3; i++) sprite(ctx, '❤️', cx + (i - 1) * 26, c.y + c.h * 0.68, 22, 0.3);
+      }
+    }
+  }
+}
+
 export function draw(ctx: CanvasRenderingContext2D, s: State, v: View, L: Layout): void {
-  const t = v.tile, ox = v.camX, oy = v.camY, b = T.start;
+  const t = v.tile, ox = v.camX, oy = v.camY, b = bounds(s);
   ctx.fillStyle = '#7fb46a';
   ctx.fillRect(0, 0, v.w, v.h);
 
+  // Only tiles on screen are drawn.
+  const vx0 = Math.max(b.x0, Math.floor(-ox / t) - 1), vx1 = Math.min(b.x1, Math.ceil((v.w - ox) / t) + 1);
+  const vy0 = Math.max(b.y0, Math.floor(-oy / t) - 1), vy1 = Math.min(b.y1, Math.ceil((v.h - oy) / t) + 1);
+
   // Checkered lawn with scattered tufts and flowers on empty tiles.
-  for (let ty = b.y0; ty <= b.y1; ty++) {
-    for (let tx = b.x0; tx <= b.x1; tx++) {
+  for (let ty = vy0; ty <= vy1; ty++) {
+    for (let tx = vx0; tx <= vx1; tx++) {
       ctx.fillStyle = (tx + ty) % 2 ? '#c4e69d' : '#b8de90';
       ctx.fillRect(ox + tx * t, oy + ty * t, t + 0.5, t + 0.5);
       const k = hash(tx, ty);
@@ -393,11 +530,12 @@ export function draw(ctx: CanvasRenderingContext2D, s: State, v: View, L: Layout
   }
 
   // Hedge around the zoo, open at the gate.
-  for (let tx = b.x0 - 1; tx <= b.x1 + 1; tx++) {
+  for (let tx = vx0 - 1; tx <= vx1 + 1; tx++) {
+    if (tx < b.x0 - 1 || tx > b.x1 + 1) continue;
     sprite(ctx, 'bush', ox + (tx + 0.5) * t, oy + (b.y0 - 0.5) * t, t);
     if (tx !== GATE.x) sprite(ctx, 'bush', ox + (tx + 0.5) * t, oy + (b.y1 + 1.5) * t, t);
   }
-  for (let ty = b.y0; ty <= b.y1; ty++) {
+  for (let ty = vy0; ty <= vy1; ty++) {
     sprite(ctx, 'bush', ox + (b.x0 - 0.5) * t, oy + (ty + 0.5) * t, t);
     sprite(ctx, 'bush', ox + (b.x1 + 1.5) * t, oy + (ty + 0.5) * t, t);
   }
@@ -427,6 +565,7 @@ export function draw(ctx: CanvasRenderingContext2D, s: State, v: View, L: Layout
   pathTile(GATE.x, GATE.y);
   sprite(ctx, '⛩️', ox + (GATE.x + 0.5) * t, oy + (GATE.y + 0.42) * t, t * 1.05);
   if (s.extras.length) label(ctx, '+' + s.extras.length, ox + (GATE.x + 1.15) * t, oy + (GATE.y + 0.5) * t, t * 0.3);
+  if (s.event?.kind === 'trip') sprite(ctx, '🚌', ox + (GATE.x - 1.2) * t, oy + (GATE.y + 0.45) * t, t * 1.1);
 
   for (const st of s.stands) {
     const cx = ox + (st.x + 0.5) * t, cy = oy + (st.y + 0.5) * t;
@@ -437,26 +576,27 @@ export function draw(ctx: CanvasRenderingContext2D, s: State, v: View, L: Layout
   for (const h of s.habitats) if (!v.drag || v.drag.habId !== h.id) drawHabitat(ctx, s, v, h);
 
   // Visitors with thought bubbles.
+  const bubble = (px: number, py: number, icon: string): void => {
+    const bx = px + t * 0.3, by = py - t * 0.62;
+    ctx.fillStyle = '#fff';
+    ctx.strokeStyle = INK;
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.arc(px + t * 0.12, py - t * 0.34, t * 0.06, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.arc(bx, by, t * 0.3, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+    sprite(ctx, icon, bx, by, t * 0.4);
+  };
   for (const p of s.visitors) {
     const px = ox + (p.x + 0.5) * t, py = oy + (p.y + 0.5) * t;
     const bob = p.mode === 'walk' ? Math.abs(Math.sin(s.time * 8 + p.id)) * t * 0.06 : 0;
     shadow(ctx, px, py + t * 0.29, t * 0.18);
     sprite(ctx, VISITORS[p.id % VISITORS.length], px, py - bob, t * 0.62);
-    if (p.bubble) {
-      const bx = px + t * 0.3, by = py - t * 0.62;
-      ctx.fillStyle = '#fff';
-      ctx.strokeStyle = INK;
-      ctx.lineWidth = 2;
-      ctx.beginPath();
-      ctx.arc(px + t * 0.12, py - t * 0.34, t * 0.06, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.stroke();
-      ctx.beginPath();
-      ctx.arc(bx, by, t * 0.3, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.stroke();
-      sprite(ctx, p.bubble, bx, by, t * 0.4);
-    }
+    if (p.bubble) bubble(px, py, p.bubble);
   }
 
   for (const vt of s.vets) {
@@ -464,6 +604,16 @@ export function draw(ctx: CanvasRenderingContext2D, s: State, v: View, L: Layout
     shadow(ctx, px, py + t * 0.33, t * 0.2);
     sprite(ctx, '👩‍⚕️', px, py, t * 0.72);
     if (vt.animalId != null) sprite(ctx, '💊', px + t * 0.4, py - t * 0.4 - Math.abs(Math.sin(s.time * 5)) * t * 0.1, t * 0.34);
+  }
+
+  // The escaped monkey.
+  if (s.event?.kind === 'monkey') {
+    const e = s.event;
+    const px = ox + (e.x + 0.5) * t, py = oy + (e.y + 0.5) * t;
+    const hop = Math.abs(Math.sin(s.time * 9)) * t * 0.14;
+    shadow(ctx, px, py + t * 0.36, t * 0.26);
+    sprite(ctx, '🐒', px, py - hop, t * 0.8, 1, 0, e.tx < e.x);
+    bubble(px, py - hop, '❗');
   }
 
   for (const f of s.fx) {
@@ -483,20 +633,53 @@ export function draw(ctx: CanvasRenderingContext2D, s: State, v: View, L: Layout
     }
   }
 
+  // Rain: a cool tint and falling streaks.
+  if (s.event?.kind === 'rain') {
+    ctx.fillStyle = 'rgba(50,80,140,0.2)';
+    ctx.fillRect(0, 0, v.w, L.barTop);
+    ctx.strokeStyle = 'rgba(210,230,255,0.75)';
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    for (let i = 0; i < 70; i++) {
+      const rx = (hash(i, 3) * 0.01 * v.w + s.time * 60) % v.w;
+      const ry = (hash(7, i) * 0.01 * L.barTop + s.time * (520 + (i % 5) * 60)) % L.barTop;
+      ctx.moveTo(rx, ry);
+      ctx.lineTo(rx - 5, ry + 16);
+    }
+    ctx.stroke();
+  }
+
   // ---- interface
   card(ctx, L.star);
   sprite(ctx, '⭐', L.star.x + L.star.h / 2, L.star.y + L.star.h / 2, L.star.h * 0.62);
   label(ctx, String(s.stars), L.star.x + L.star.h, L.star.y + L.star.h / 2 + 1, L.star.h * 0.52);
-
-  card(ctx, L.reset, v.resetArmed > 0 ? '#ffb3ae' : '#fff9ea');
-  sprite(ctx, v.resetArmed > 0 ? '❗' : '🔄', L.reset.x + L.reset.w / 2, L.reset.y + L.reset.h / 2, L.reset.w * 0.6);
+  for (const bt of [L.book, L.sound]) {
+    card(ctx, bt);
+    sprite(ctx, bt.icon, bt.x + bt.w / 2, bt.y + bt.h / 2, bt.w * 0.55);
+  }
 
   drawGoal(ctx, s, v, L);
+
+  if (L.event && s.event) {
+    const e = s.event, eb = L.event;
+    card(ctx, eb, '#e8f3ff');
+    sprite(ctx, EVENT_ICON[e.kind], eb.x + 26, eb.y + eb.h / 2, 30);
+    rr(ctx, eb.x + 52, eb.y + eb.h / 2 - 6, eb.w - 66, 12, 6);
+    ctx.fillStyle = '#c9d6e6';
+    ctx.fill();
+    rr(ctx, eb.x + 52, eb.y + eb.h / 2 - 6, Math.max(12, (eb.w - 66) * (e.left / e.total)), 12, 6);
+    ctx.fillStyle = '#4d8fe0';
+    ctx.fill();
+  }
 
   const sel = s.habitats.find(h => h.id === v.selected);
   if (sel) drawPanel(ctx, v, L, sel);
 
-  // Build bar: a wooden shelf of buttons.
+  // Build bar: a wooden shelf of buttons, with a tray above it for the open group.
+  if (L.trayBox) {
+    card(ctx, L.trayBox, '#e9c99a', INK, 5);
+    for (const bt of L.tray) drawButton(ctx, bt, v.tool === bt.id);
+  }
   ctx.fillStyle = INK;
   ctx.fillRect(0, L.barTop - 3, v.w, 3);
   ctx.fillStyle = '#c08a57';
@@ -504,24 +687,26 @@ export function draw(ctx: CanvasRenderingContext2D, s: State, v: View, L: Layout
   ctx.fillStyle = '#d6a674';
   ctx.fillRect(0, L.barTop, v.w, 4);
   for (const bt of L.bar) {
-    const on = v.tool === bt.id;
-    const box = on ? { ...bt, y: bt.y - 4 } : bt;
-    card(ctx, box, on ? '#ffe27a' : '#fff9ea', on ? '#c77700' : INK, on ? 6 : 3);
-    const cx = box.x + box.w / 2, cy = box.y + box.h / 2;
-    if (bt.lock) {
-      sprite(ctx, bt.icon, cx, cy - bt.h * 0.12, bt.w * 0.6, 0.35);
-      sprite(ctx, '🔒', cx - bt.w * 0.25, cy + bt.h * 0.27, bt.w * 0.28);
-      label(ctx, String(bt.lock), cx, cy + bt.h * 0.29, bt.w * 0.24, 'center');
-      sprite(ctx, '⭐', cx + bt.w * 0.24, cy + bt.h * 0.27, bt.w * 0.26);
-    } else {
-      sprite(ctx, bt.icon, cx, cy, bt.w * 0.6);
+    const isCat = bt.id.startsWith('cat:');
+    drawButton(ctx, bt, isCat ? v.cat === bt.id || catOf(v.tool) === bt.id : v.tool === bt.id);
+    if (isCat) {
+      // A small notch marks buttons that open a tray.
+      ctx.fillStyle = INK;
+      ctx.beginPath();
+      ctx.moveTo(bt.x + bt.w / 2 - 6, bt.y - 1);
+      ctx.lineTo(bt.x + bt.w / 2 + 6, bt.y - 1);
+      ctx.lineTo(bt.x + bt.w / 2, bt.y - 8);
+      ctx.closePath();
+      if (v.cat !== bt.id && catOf(v.tool) !== bt.id) ctx.fill();
     }
   }
 
-  if (v.hand) {
+  if (v.hand && !v.journal) {
     const bob = Math.sin(s.time * 6) * 6;
     // Buttons are pointed at from above so the hand never covers them.
     if (v.hand.down) sprite(ctx, '👇', v.hand.x, v.hand.y - 36 + bob, 52 * Math.max(1, v.u));
     else sprite(ctx, '👆', v.hand.x, v.hand.y + 34 + bob, 52 * Math.max(1, v.u));
   }
+
+  if (L.journal) drawJournal(ctx, s, v, L.journal);
 }

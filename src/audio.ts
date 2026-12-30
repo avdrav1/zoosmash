@@ -1,0 +1,64 @@
+// Tiny synthesized sound effects. No audio files. Sound starts only after the
+// first touch, as browsers require.
+
+let ac: AudioContext | null = null;
+
+/** Call from a touch or click handler. */
+export function unlockAudio(): void {
+  try {
+    if (!ac) {
+      const Ctor = window.AudioContext ?? (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
+      if (Ctor) ac = new Ctor();
+    } else if (ac.state === 'suspended') {
+      void ac.resume();
+    }
+  } catch {
+    ac = null; // the game plays fine without sound
+  }
+}
+
+function tone(freq: number, dur: number, type: OscillatorType = 'sine', delay = 0, vol = 0.1, slideTo = 0): void {
+  if (!ac) return;
+  const t0 = ac.currentTime + delay;
+  const osc = ac.createOscillator(), gain = ac.createGain();
+  osc.type = type;
+  osc.frequency.setValueAtTime(freq, t0);
+  if (slideTo) osc.frequency.exponentialRampToValueAtTime(slideTo, t0 + dur);
+  gain.gain.setValueAtTime(0.0001, t0);
+  gain.gain.exponentialRampToValueAtTime(vol, t0 + 0.012);
+  gain.gain.exponentialRampToValueAtTime(0.0001, t0 + dur);
+  osc.connect(gain).connect(ac.destination);
+  osc.start(t0);
+  osc.stop(t0 + dur + 0.02);
+}
+
+const notes = (list: number[], gap: number, dur: number, type: OscillatorType = 'triangle', vol = 0.1): void =>
+  list.forEach((f, i) => tone(f, dur, type, i * gap, vol));
+
+const SFX: Record<string, () => void> = {
+  tap: () => tone(520, 0.05, 'triangle', 0, 0.06),
+  place: () => tone(300, 0.1, 'triangle', 0, 0.1, 420),
+  animal: () => notes([440, 660], 0.07, 0.1),
+  feed: () => notes([392, 494], 0.06, 0.08),
+  scoop: () => tone(700, 0.09, 'sine', 0, 0.08, 1100),
+  remove: () => tone(300, 0.12, 'triangle', 0, 0.08, 180),
+  error: () => tone(160, 0.16, 'square', 0, 0.05),
+  wow: () => notes([784, 1047], 0.08, 0.14, 'sine', 0.08),
+  goal: () => notes([523, 659, 784, 1047], 0.09, 0.18),
+  unlock: () => notes([523, 659, 784, 1047, 1319], 0.08, 0.2, 'triangle', 0.11),
+  sticker: () => notes([880, 1175, 1568], 0.07, 0.16, 'sine', 0.08),
+  baby: () => notes([659, 784, 659, 988], 0.11, 0.16, 'sine', 0.09),
+  sick: () => tone(330, 0.35, 'sine', 0, 0.09, 220),
+  dead: () => notes([294, 247, 196], 0.2, 0.3, 'sine', 0.08),
+  vet: () => notes([587, 740], 0.08, 0.1),
+  heal: () => notes([523, 784, 1047], 0.1, 0.2, 'sine', 0.09),
+  monkey: () => notes([880, 660, 880, 660], 0.08, 0.08, 'square', 0.04),
+  catch: () => notes([660, 880, 1320], 0.07, 0.14),
+  rain: () => tone(900, 0.5, 'sine', 0, 0.05, 300),
+  trip: () => notes([392, 392, 523], 0.12, 0.14, 'square', 0.04),
+};
+
+export function play(name: string, muted: boolean): void {
+  if (muted || !ac || ac.state !== 'running') return;
+  SFX[name]?.();
+}

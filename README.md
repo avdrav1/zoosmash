@@ -1,7 +1,7 @@
 # Zoosmash
 
 A zoo-building game for ages 7 to 12. Runs in a browser on old Chromebooks and iPads.
-This is v0: milestones 1 to 5 of the build prompt (the first playable version).
+This build covers milestones 1 to 8 of the build prompt, except offline support.
 
 ## Run
 
@@ -14,33 +14,46 @@ This is v0: milestones 1 to 5 of the build prompt (the first playable version).
 
 ## Where things live
 
-- `src/data.ts`: every tuning number, the species, foods, items, and goal cards.
+- `src/data.ts`: every tuning number, the species, foods, toys, plots, and goal cards.
+- `src/facts.ts`: one journal fact per species. A person should check these before release.
 - `src/sim.ts`: game state and rules. Never touches the canvas. Advances in 100 ms steps.
 - `src/art.ts`: the drawn art. Each sprite is painted in code inside a 100 x 100 box; there are no image files.
 - `src/view.ts`: layout and drawing. `sprite()` is the one place art is drawn, and falls back to emoji for any icon without art.
-- `src/main.ts`: game loop, touch input, saving, and the first-minute guide.
-- `tests/sim.test.ts`: tests for hearts, food, poop, sickness, the Vet, visitors, stars, unlocks, goals, and saving.
+- `src/audio.ts`: synthesized sound effects. No audio files.
+- `src/main.ts`: game loop, touch input, saving, sound triggers, and the first-minute guide.
+- `tests/sim.test.ts`: tests for the rules.
 
-## In v0
+## What is in the game
 
-Grass habitats, zebra, giraffe, lion (unlocks at 5 stars), food bowls, poop, sickness,
-death, the Vet, paths, visitors with wow / thirsty / lost bubbles, one drink stand,
-five goal cards, the pointing-hand guide, and saving to localStorage.
-
-## Not yet built (milestones 6 to 8)
-
-Journal and stickers, babies, sand / ice / water biomes and their five species,
-plot unlocks, events, sound, and offline support.
+- Four biomes (grass, sand, ice, water) and eight species, unlocked by lifetime stars.
+- Three needs per animal, hearts, food bowls, poop, sickness, death, and the Vet.
+- Paths, visitors with wow / thirsty / lost bubbles, drink stands.
+- The zoo grows in four steps, at 10, 25, 45, and 70 stars.
+- Babies: two animals that both hold three hearts for 3 minutes have a baby, if there is room.
+- Journal: a sticker and a fact the first time each species reaches three hearts.
+- Events: an escaped monkey to tap, a rainy day, and a school trip.
+- Sound effects with a mute button.
+- Twelve goal cards, the pointing-hand guide, and saving to localStorage (version 1 saves migrate).
 
 ## Choices made while building
 
+- The build bar groups habitats, animals, food, and toys into trays, because 27 tools do not fit one row.
 - The drink stand is unlocked from the start.
-- A visitor who drinks at a stand can be wowed a second time by each habitat. This gives stands a purpose.
-- The Vet heals or revives every sick or dead animal in the habitat she is sent to, one after another.
+- A visitor who drinks at a stand can be wowed a second time by each habitat.
+- In the rain, visitors head for a stand and each one who shelters earns a star. Rain only happens if the zoo has a stand.
+- Catching the monkey earns 2 stars. If it is not caught, it leaves with no penalty.
+- A habitat holds at most two toys; a third replaces the oldest.
+- Babies stay small for 5 minutes.
+- The Vet treats every sick or dead animal in the habitat she is sent to.
 - The remove tool takes one animal out of a habitat per tap, then removes the empty habitat.
-- A new-zoo button sits under the star count until the journal exists. It needs a second tap.
-- Meat and the climbing rock appear on the build bar when the lion unlocks.
+- The new-zoo button is inside the journal and needs a second tap.
+- The zoo pauses while the journal is open.
+
+## Not built
+
+- Offline support (a service worker). The single-file build already needs no network after it loads.
 
 ## Not verified
 
-Frame rate on a real 2017 Chromebook or 2018 iPad. A headless desktop browser holds 60 frames per second.
+- Frame rate on a real 2017 Chromebook or 2018 iPad. A headless desktop browser holds 60 frames per second with a full zoo.
+- How the sound effects sound. They were written but not listened to.
