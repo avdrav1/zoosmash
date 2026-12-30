@@ -678,6 +678,16 @@ export function draw(ctx: CanvasRenderingContext2D, s: State, v: View, L: Layout
     if (vt.animalId != null) sprite(ctx, '💊', px + t * 0.4, py - t * 0.4 - Math.abs(Math.sin(s.time * 5)) * t * 0.1, t * 0.34);
   }
 
+  // The zookeeper, with a sweep of the broom while she scoops.
+  if (s.keeper) {
+    const kp = s.keeper;
+    const px = ox + (kp.x + 0.5) * t, py = oy + (kp.y + 0.5) * t;
+    const busy = kp.habId !== 0;
+    const bob = busy ? Math.abs(Math.sin(s.time * 8)) * t * 0.05 : 0;
+    shadow(ctx, px, py + t * 0.33, t * 0.2);
+    sprite(ctx, 'keeper', px, py - bob, t * 0.72);
+  }
+
   // The escaped monkey.
   if (s.event?.kind === 'monkey') {
     const e = s.event;

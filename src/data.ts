@@ -47,6 +47,10 @@ export const T = {
 
   nameMax: 14, // letters in a habitat name
 
+  keeperAt: 3, // habitats built before the zookeeper arrives to scoop poop
+  keeperSpeed: 2.5,
+  keeperScoop: 0.8, // seconds to scoop one poop
+
   smashHits: 3, // hits to knock down a habitat
   smashReset: 4, // seconds before a cracked habitat mends
   decorRange: 2, // tiles from a habitat's edge within which a decoration counts

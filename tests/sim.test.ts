@@ -391,13 +391,14 @@ describe('save migration', () => {
     run(s, 20);
     const old = JSON.parse(exportSave(s));
     old.version = 1;
-    for (const k of ['journal', 'event', 'eventT', 'events', 'seenStars', 'muted', 'decor']) delete old.state[k];
+    for (const k of ['journal', 'event', 'eventT', 'events', 'seenStars', 'muted', 'decor', 'keeper']) delete old.state[k];
     for (const h of old.state.habitats) for (const k of ['loveT', 'hits', 'hitT', 'name']) delete h[k];
     const loaded = importSave(JSON.stringify(old))!;
     expect(loaded.habitats.length).toBe(1);
     expect(loaded.habitats[0].loveT).toBe(0);
     expect(loaded.journal).toEqual([]);
     expect(loaded.decor).toEqual([]);
+    expect(loaded.keeper).toBeNull();
     expect(loaded.habitats[0].hits).toBe(0);
     expect(loaded.habitats[0].name).toBe('');
     expect(loaded.stars).toBe(s.stars);
@@ -483,5 +484,56 @@ describe('habitat names', () => {
     expect(h.name).toBe('The Extremely');
     renameHabitat(s, id, '   ');
     expect(h.name).toBe('');
+  });
+});
+
+describe('the zookeeper', () => {
+  function zoo(n: number) {
+    const s = newState(3);
+    const spots = [[9, 20], [14, 20], [9, 25], [16, 25]];
+    const ids = spots.slice(0, n).map(([x, y]) => {
+      const id = placeHabitat(s, x, y, 'grass');
+      addAnimal(s, id, 'zebra');
+      return id;
+    });
+    return { s, ids };
+  }
+
+  it('does not come to a zoo with fewer than three habitats', () => {
+    const { s } = zoo(2);
+    run(s, T.poopEvery * 2 + 5);
+    expect(s.keeper).toBeNull();
+    expect(s.habitats.every(h => h.poops.length === 2)).toBe(true);
+  });
+
+  it('arrives at the third habitat and keeps every habitat clean', () => {
+    const { s } = zoo(3);
+    step(s);
+    expect(s.keeper).not.toBeNull();
+    expect(s.events).toContain('unlock');
+    run(s, T.poopEvery * 6);
+    // Without her, each habitat would hold six poops by now.
+    expect(s.habitats.every(h => h.poops.length <= 1)).toBe(true);
+  });
+
+  it('clears a mess that was there before she came', () => {
+    const { s, ids } = zoo(2);
+    run(s, T.poopEvery * 4 + 1);
+    expect(s.habitats[0].poops.length).toBe(4);
+    placeHabitat(s, 9, 25, 'grass');
+    run(s, 40);
+    expect(s.habitats.find(h => h.id === ids[0])!.poops.length).toBe(0);
+    expect(s.habitats.find(h => h.id === ids[1])!.poops.length).toBe(0);
+  });
+
+  it('stays after a habitat is smashed, and survives a save', () => {
+    const { s } = zoo(3);
+    step(s);
+    for (let i = 0; i < T.smashHits; i++) smashAt(s, 9, 25);
+    expect(s.habitats.length).toBe(2);
+    run(s, T.poopEvery * 3);
+    expect(s.keeper).not.toBeNull();
+    expect(s.habitats.every(h => h.poops.length <= 1)).toBe(true);
+    expect(importSave(exportSave(s))!.keeper).not.toBeNull();
   });
 });

@@ -28,6 +28,7 @@ This build covers milestones 1 to 8 of the build prompt, except offline support.
 - Four biomes (grass, sand, ice, water) and thirteen species, unlocked by lifetime stars.
 - The smash tool: a wrecking ball that knocks down paths, stands, and decorations in one hit and a habitat in three.
 - Habitat names: tap a habitat, tap its name tag, then type a name (up to 14 letters) or roll the dice for a random one. The name shows on a sign on the fence.
+- A zookeeper arrives once the zoo has three habitats and scoops poop on her own. She stays even if the zoo later drops below three.
 - Six decorations. One within two tiles of a habitat doubles the stars from its wows.
 - Three needs per animal, hearts, food bowls, poop, sickness, death, and the Vet.
 - Paths, visitors with wow / thirsty / lost bubbles, drink stands.

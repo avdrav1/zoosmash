@@ -984,3 +984,13 @@ Object.assign(ART, {
     fill(g, '#e5484d', E(-16, -16, 6, 6), E(16, 16, 6, 6), E(0, 0, 6, 6), E(16, -16, 6, 6), E(-16, 16, 6, 6));
   },
 });
+
+// The zookeeper who scoops poop.
+Object.assign(ART, {
+  keeper: (g: G) => {
+    line(g, INK, 6, 24, -30, 24, 34);
+    line(g, '#b5793f', 3, 24, -30, 24, 34);
+    shape(g, '#f2cf5b', [P(15, 30, 33, 30, 36, 44, 12, 44)], 4);
+    person(g, { skin: '#c98d5e', hair: '#2b2017', shirt: '#3f9a57', style: 'cap', pants: '#6b5b4b' });
+  },
+});

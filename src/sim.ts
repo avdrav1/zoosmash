@@ -55,6 +55,16 @@ export interface Vet {
   left: number;
 }
 
+/** The zookeeper who scoops poop once the zoo is big enough. */
+export interface Keeper {
+  x: number;
+  y: number;
+  habId: number; // habitat she is heading to, or 0
+  px: number; // the poop she is after, as an offset inside that habitat
+  py: number;
+  wait: number; // seconds left on the current scoop
+}
+
 export interface State {
   seed: number;
   nextId: number;
@@ -70,6 +80,7 @@ export interface State {
   visitors: Visitor[];
   extras: number[]; // seconds left for visitors that are counted, not drawn
   vets: Vet[];
+  keeper: Keeper | null; // null until T.keeperAt habitats have been built
   spawnT: number;
   fx: { x: number; y: number; icon: string; t: number }[];
   guideDone: boolean;
@@ -98,7 +109,7 @@ export function newState(seed = 1): State {
     seed, nextId: 1, time: 0, stars: 0, wows: 0, goal: 0, goalBase: 0,
     habitats: [], paths: {}, stands: [], decor: [], visitors: [], extras: [], vets: [],
     spawnT: 5, fx: [], guideDone: false,
-    journal: [], event: null, eventT: T.firstEvent, events: [], seenStars: 0, muted: false,
+    keeper: null, journal: [], event: null, eventT: T.firstEvent, events: [], seenStars: 0, muted: false,
   };
 }
 
@@ -599,6 +610,45 @@ function stepVets(s: State, dt: number): void {
   }
 }
 
+function stepKeeper(s: State, dt: number): void {
+  // She arrives the first time the zoo has enough habitats, and then stays.
+  if (!s.keeper) {
+    if (s.habitats.length < T.keeperAt) return;
+    s.keeper = { x: GATE.x, y: GATE.y, habId: 0, px: 0, py: 0, wait: 0 };
+    addFx(s, GATE.x, GATE.y - 1, '🎉');
+    emit(s, 'unlock');
+  }
+  const k = s.keeper;
+  let h = s.habitats.find(h => h.id === k.habId);
+  if (!h || !h.poops.some(p => p.x === k.px && p.y === k.py)) {
+    // Head for the messiest habitat.
+    h = undefined;
+    for (const c of s.habitats) if (c.poops.length && (!h || c.poops.length > h.poops.length)) h = c;
+    k.wait = 0;
+    if (!h) {
+      k.habId = 0;
+      return;
+    }
+    k.habId = h.id;
+    k.px = h.poops[0].x;
+    k.py = h.poops[0].y;
+  }
+  const tx = h.x + k.px, ty = h.y + k.py;
+  const dx = tx - k.x, dy = ty - k.y, d = Math.hypot(dx, dy);
+  if (d > 0.05) {
+    const m = Math.min(d, T.keeperSpeed * dt);
+    k.x += (dx / d) * m;
+    k.y += (dy / d) * m;
+    k.wait = T.keeperScoop;
+    return;
+  }
+  if ((k.wait -= dt) > 0) return;
+  scoop(s, h.id, k.px, k.py);
+  addFx(s, tx, ty, '✨');
+  emit(s, 'scoop');
+  k.habId = 0;
+}
+
 function checkGoal(s: State): void {
   const g = GOALS[s.goal];
   const p = goalProgress(s);
@@ -711,6 +761,7 @@ export function step(s: State): void {
   }
 
   stepVets(s, dt);
+  stepKeeper(s, dt);
 
   s.spawnT -= dt;
   if (s.spawnT <= 0) {
