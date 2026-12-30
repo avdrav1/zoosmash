@@ -12,4 +12,9 @@ export const FACTS: Record<SpeciesId, string> = {
   penguin: 'Penguins cannot fly, but they are fast swimmers.',
   polarbear: 'Under its white fur, a polar bear has black skin.',
   otter: 'Otters can close their ears and nose to keep water out.',
+  monkey: 'Many monkeys use their tails to help them balance.',
+  elephant: 'An elephant\'s trunk has no bones, only muscles.',
+  flamingo: 'Flamingos turn pink from the food they eat.',
+  crocodile: 'Crocodiles cannot stick out their tongues.',
+  panda: 'A giant panda spends most of its day eating bamboo.',
 };

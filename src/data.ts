@@ -45,6 +45,10 @@ export const T = {
   babyGrow: 300, // seconds a baby stays small
   itemMax: 2, // toys per habitat
 
+  smashHits: 3, // hits to knock down a habitat
+  smashReset: 4, // seconds before a cracked habitat mends
+  decorRange: 2, // tiles from a habitat's edge within which a decoration counts
+
   firstEvent: 150,
   eventEvery: 200, // seconds between events, plus up to eventJitter
   eventJitter: 100,
@@ -75,9 +79,11 @@ export const BIOMES: Record<Biome, { color: string; unlock: number }> = {
   water: { color: '#6ec3f0', unlock: 45 },
 };
 
-export type FoodId = 'hay' | 'leaves' | 'meat' | 'bugs' | 'fish';
-export type ItemId = 'tree' | 'rock' | 'tunnel' | 'ball' | 'slide';
-export type SpeciesId = 'zebra' | 'giraffe' | 'lion' | 'meerkat' | 'camel' | 'penguin' | 'polarbear' | 'otter';
+export type FoodId = 'hay' | 'leaves' | 'meat' | 'bugs' | 'fish' | 'fruit' | 'shrimp' | 'bamboo';
+export type ItemId = 'tree' | 'rock' | 'tunnel' | 'ball' | 'slide' | 'swing' | 'pool';
+export type DecorId = 'bench' | 'flowers' | 'pine' | 'lamp' | 'flag' | 'fountain';
+export type SpeciesId = 'zebra' | 'giraffe' | 'lion' | 'meerkat' | 'camel' | 'penguin' | 'polarbear' | 'otter'
+  | 'monkey' | 'elephant' | 'flamingo' | 'crocodile' | 'panda';
 
 export const FOODS: Record<FoodId, { icon: string; unlock: number }> = {
   hay: { icon: '🌾', unlock: 0 },
@@ -85,6 +91,9 @@ export const FOODS: Record<FoodId, { icon: string; unlock: number }> = {
   meat: { icon: '🍖', unlock: 5 },
   bugs: { icon: '🐞', unlock: 10 },
   fish: { icon: '🐟', unlock: 25 },
+  fruit: { icon: '🍌', unlock: 12 },
+  shrimp: { icon: '🦐', unlock: 55 },
+  bamboo: { icon: 'bamboo', unlock: 80 },
 };
 
 export const ITEMS: Record<ItemId, { icon: string; unlock: number }> = {
@@ -93,6 +102,18 @@ export const ITEMS: Record<ItemId, { icon: string; unlock: number }> = {
   tunnel: { icon: 'tunnel', unlock: 10 },
   ball: { icon: 'ball', unlock: 35 },
   slide: { icon: 'slide', unlock: 45 },
+  swing: { icon: 'swing', unlock: 12 },
+  pool: { icon: 'pool', unlock: 20 },
+};
+
+/** Decorations sit on one tile. One near a habitat doubles the stars from its wows. */
+export const DECOR: Record<DecorId, { icon: string; unlock: number }> = {
+  bench: { icon: 'bench', unlock: 0 },
+  flowers: { icon: 'flowers', unlock: 0 },
+  pine: { icon: 'pine', unlock: 3 },
+  lamp: { icon: 'lamp', unlock: 8 },
+  flag: { icon: 'flag', unlock: 15 },
+  fountain: { icon: 'fountain', unlock: 30 },
 };
 
 export interface SpeciesDef {
@@ -115,12 +136,18 @@ export const SPECIES: Record<SpeciesId, SpeciesDef> = {
   penguin: { name: 'Penguin', icon: '🐧', biome: 'ice', food: 'fish', friend: 'buddy', unlock: 25 },
   polarbear: { name: 'Polar bear', icon: '🐻‍❄️', biome: 'ice', food: 'fish', friend: 'ball', unlock: 35 },
   otter: { name: 'Otter', icon: '🦦', biome: 'water', food: 'fish', friend: 'slide', unlock: 45 },
+  monkey: { name: 'Monkey', icon: '🐒', biome: 'grass', food: 'fruit', friend: 'swing', unlock: 12 },
+  elephant: { name: 'Elephant', icon: '🐘', biome: 'grass', food: 'hay', friend: 'pool', unlock: 20 },
+  flamingo: { name: 'Flamingo', icon: '🦩', biome: 'water', food: 'shrimp', friend: 'buddy', unlock: 55 },
+  crocodile: { name: 'Crocodile', icon: '🐊', biome: 'water', food: 'meat', friend: 'rock', unlock: 65 },
+  panda: { name: 'Panda', icon: '🐼', biome: 'grass', food: 'bamboo', friend: 'ball', unlock: 80 },
 };
 
 export type Goal =
   | { id: string; kind: 'hearts'; species: SpeciesId; n: number; stars: number }
   | { id: string; kind: 'wows'; n: number; stars: number }
-  | { id: string; kind: 'stand'; n: number; stars: number };
+  | { id: string; kind: 'stand'; n: number; stars: number }
+  | { id: string; kind: 'decor'; n: number; stars: number };
 
 export const GOALS: Goal[] = [
   { id: 'zebra3', kind: 'hearts', species: 'zebra', n: 3, stars: 2 },
@@ -135,4 +162,11 @@ export const GOALS: Goal[] = [
   { id: 'penguin3', kind: 'hearts', species: 'penguin', n: 3, stars: 4 },
   { id: 'polarbear3', kind: 'hearts', species: 'polarbear', n: 3, stars: 4 },
   { id: 'otter3', kind: 'hearts', species: 'otter', n: 3, stars: 5 },
+  // New cards go at the end: saves store the card's position in this list.
+  { id: 'decor3', kind: 'decor', n: 3, stars: 2 },
+  { id: 'monkey3', kind: 'hearts', species: 'monkey', n: 3, stars: 3 },
+  { id: 'elephant3', kind: 'hearts', species: 'elephant', n: 3, stars: 3 },
+  { id: 'flamingo3', kind: 'hearts', species: 'flamingo', n: 3, stars: 5 },
+  { id: 'crocodile3', kind: 'hearts', species: 'crocodile', n: 3, stars: 5 },
+  { id: 'panda3', kind: 'hearts', species: 'panda', n: 3, stars: 6 },
 ];

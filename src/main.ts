@@ -1,10 +1,10 @@
 // Entry point: game loop, touch input, saving, sound, and the first-minute guide.
 
 import { T, GATE, SPECIES } from './data';
-import type { Biome, FoodId, ItemId, SpeciesId } from './data';
+import type { Biome, FoodId, ItemId, SpeciesId, DecorId } from './data';
 import {
   newState, step, exportSave, importSave, habitatAt, canPlaceHabitat, placeHabitat, moveHabitat,
-  setPath, placeStand, addAnimal, setFood, refill, addItem, scoop, callVet, removeAt, skipGoal,
+  setPath, placeStand, placeDecor, addAnimal, setFood, refill, addItem, scoop, callVet, smashAt, skipGoal,
   reachableHabitats, key, bounds, catchMonkey,
 } from './sim';
 import type { State } from './sim';
@@ -40,6 +40,7 @@ let s: State = loadGame() ?? newState((Date.now() | 0) || 1);
 const v: View = {
   w: 0, h: 0, u: 1, tile: 64, camX: 0, camY: 0,
   tool: 'hand', cat: null, selected: null, journal: false, drag: null, hand: null, resetArmed: 0,
+  parts: [], shake: 0, ball: null,
 };
 
 const sfx = (name: string): void => play(name, s.muted);
@@ -226,6 +227,9 @@ function tapTile(tx: number, ty: number): void {
     ok = placeStand(s, tx, ty);
     if (ok) v.tool = 'hand';
     sound = 'place';
+  } else if (kind === 'decor') {
+    ok = placeDecor(s, tx, ty, arg as DecorId); // stays selected, to place several
+    sound = 'place';
   } else if (kind === 'animal') {
     ok = !!h && addAnimal(s, h.id, arg as SpeciesId);
     if (ok) fx(tx, ty, '💕');
@@ -243,6 +247,52 @@ function tapTile(tx: number, ty: number): void {
   if (!ok) fx(tx, ty, '🚫');
   sfx(ok ? sound : 'error');
   saveGame();
+}
+
+const DEBRIS = {
+  path: ['#ecd9a6', '#c9ab72', '#dcc48c'],
+  stand: ['#f0485a', '#fff', '#d9a066'],
+  decor: ['#c98b4f', '#7ccf5a', '#aab7c8'],
+  crack: ['#a06a35', '#d9a164'],
+  habitat: ['#a06a35', '#d9a164', '#6fc24f', '#c9503a', '#fff'],
+};
+
+/** Throws debris from a tile. Effects only; the zoo itself changed in smashAt. */
+function burst(tx: number, ty: number, n: number, colors: string[], spread: number): void {
+  for (let i = 0; i < n; i++) {
+    v.parts.push({
+      x: tx + (Math.random() - 0.5) * spread, y: ty + (Math.random() - 0.5) * spread,
+      vx: (Math.random() - 0.5) * 7, vy: -2 - Math.random() * 5,
+      t: 0.5 + Math.random() * 0.5, c: colors[i % colors.length], r: 0.05 + Math.random() * 0.08,
+    });
+  }
+}
+
+function smash(tx: number, ty: number): void {
+  const h = habitatAt(s, tx, ty);
+  const hit = smashAt(s, tx, ty);
+  if (!hit) {
+    fx(tx, ty, '🚫');
+    sfx('error');
+    return;
+  }
+  v.ball = { x: tx, y: ty, t: 0.25 };
+  if (hit === 'crack') {
+    v.shake = 0.12;
+    burst(tx, ty, 8, DEBRIS.crack, 0.8);
+    sfx('crack');
+  } else if (hit === 'habitat' && h) {
+    v.shake = 0.45;
+    burst(h.x + 1.5, h.y + 1.5, 60, DEBRIS.habitat, T.habSize);
+    fx(h.x + 1.5, h.y + 1.5, 'boom');
+    if (v.selected === h.id) v.selected = null;
+    sfx('smash');
+  } else {
+    v.shake = 0.15;
+    burst(tx, ty, 12, DEBRIS[hit], 0.8);
+    fx(tx, ty, 'boom');
+    sfx('smash');
+  }
 }
 
 interface Ptr {
@@ -295,10 +345,8 @@ canvas.addEventListener('pointerdown', e => {
   if (ptr.ui) return;
   if (v.tool === 'path') {
     if (setPath(s, tx, ty)) sfx('place');
-  } else if (v.tool === 'remove') {
-    const ok = removeAt(s, tx, ty);
-    if (!ok) fx(tx, ty, '🚫');
-    sfx(ok ? 'remove' : 'error');
+  } else if (v.tool === 'smash') {
+    smash(tx, ty);
   } else if (v.tool === 'hand') {
     const h = habitatAt(s, tx, ty);
     if (h) {
@@ -315,8 +363,9 @@ canvas.addEventListener('pointermove', e => {
   if (Math.hypot(p.x - ptr.sx, p.y - ptr.sy) > 12) ptr.moved = true;
   if (v.tool === 'path') {
     paintTo(tx, ty);
-  } else if (v.tool === 'remove') {
-    if ((tx !== ptr.lastX || ty !== ptr.lastY) && s.paths[key(tx, ty)]) removeAt(s, tx, ty);
+  } else if (v.tool === 'smash') {
+    // Dragging smashes paths only, so a slip of the finger cannot level a habitat.
+    if ((tx !== ptr.lastX || ty !== ptr.lastY) && s.paths[key(tx, ty)]) smash(tx, ty);
     ptr.lastX = tx;
     ptr.lastY = ty;
   } else if (!ptr.moved) {
@@ -341,7 +390,7 @@ function release(e: PointerEvent, cancelled: boolean): void {
   }
   if (was.ui) {
     if (uiHit(L, p.x, p.y) === was.ui) uiTap(L, was.ui);
-  } else if (v.tool === 'path' || v.tool === 'remove') {
+  } else if (v.tool === 'path' || v.tool === 'smash') {
     saveGame();
   } else if (v.drag) {
     if (v.drag.ok) moveHabitat(s, v.drag.habId, v.drag.x, v.drag.y);
@@ -385,6 +434,17 @@ function frame(ts: number): void {
   plot = plotNow;
 
   if (v.resetArmed > 0) v.resetArmed -= dt;
+  if (v.shake > 0) v.shake -= dt;
+  if (v.ball && (v.ball.t -= dt) <= 0) v.ball = null;
+  if (v.parts.length) {
+    for (const p of v.parts) {
+      p.t -= dt;
+      p.vy += 14 * dt; // gravity
+      p.x += p.vx * dt;
+      p.y += p.vy * dt;
+    }
+    v.parts = v.parts.filter(p => p.t > 0);
+  }
   const L = layout(s, v);
   v.hand = guide(L);
   draw(ctx, s, v, L);
@@ -403,7 +463,7 @@ setInterval(saveGame, 10000);
 // A small handle for smoke tests.
 (window as unknown as { __zoo: unknown }).__zoo = {
   get state() { return s; }, view: v, layout: () => layout(s, v),
-  sim: { placeHabitat, addAnimal, setFood, addItem, placeStand, setPath, callVet, step },
+  sim: { placeHabitat, addAnimal, setFood, addItem, placeStand, placeDecor, setPath, callVet, step },
 };
 
 resize();

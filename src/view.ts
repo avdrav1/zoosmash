@@ -1,8 +1,8 @@
 // Drawing and screen layout. Reads state, never changes it.
 
-import { T, GATE, BIOMES, SPECIES, FOODS, ITEMS, GOALS } from './data';
-import type { Biome, FoodId, ItemId, SpeciesId } from './data';
-import { hearts, needs, goalProgress, walkable, habitatAt, standAt, bounds, isBaby } from './sim';
+import { T, GATE, BIOMES, SPECIES, FOODS, ITEMS, GOALS, DECOR } from './data';
+import type { FoodId, ItemId, SpeciesId, DecorId } from './data';
+import { hearts, needs, goalProgress, walkable, habitatAt, standAt, decorAt, boosted, bounds, isBaby } from './sim';
 import type { State, Habitat } from './sim';
 import { ART, INK } from './art';
 import { FACTS } from './facts';
@@ -21,6 +21,10 @@ export interface View {
   drag: { habId: number; x: number; y: number; ok: boolean } | null;
   hand: { x: number; y: number; down?: boolean } | null; // where the guide hand points
   resetArmed: number; // seconds left to confirm a new zoo
+  // Smash effects. These are for show only and are never saved.
+  parts: { x: number; y: number; vx: number; vy: number; t: number; c: string; r: number }[];
+  shake: number; // seconds of screen shake left
+  ball: { x: number; y: number; t: number } | null;
 }
 
 export interface Box {
@@ -176,12 +180,14 @@ function wrapped(ctx: CanvasRenderingContext2D, text: string, cx: number, y: num
 
 // ---------------------------------------------------------------- layout
 
-const CAT_ICON: Record<string, string> = { 'cat:hab': 'hab:grass', 'cat:animal': 'paw', 'cat:food': 'cat:food', 'cat:item': 'ball' };
+const CAT_ICON: Record<string, string> = {
+  'cat:hab': 'hab:grass', 'cat:decor': 'flowers', 'cat:animal': 'paw', 'cat:food': 'cat:food', 'cat:item': 'ball',
+};
 
 /** The tray a tool lives in, or null for tools that sit on the bar itself. */
 export function catOf(tool: string): string | null {
   const kind = tool.split(':')[0];
-  return kind === 'hab' || kind === 'animal' || kind === 'food' || kind === 'item' ? 'cat:' + kind : null;
+  return ['hab', 'decor', 'animal', 'food', 'item'].includes(kind) ? 'cat:' + kind : null;
 }
 
 function iconOf(tool: string): string {
@@ -189,21 +195,27 @@ function iconOf(tool: string): string {
   if (kind === 'animal') return SPECIES[arg as SpeciesId].icon;
   if (kind === 'food') return FOODS[arg as FoodId].icon;
   if (kind === 'item') return ITEMS[arg as ItemId].icon;
+  if (kind === 'decor') return DECOR[arg as DecorId].icon;
   return tool;
 }
 
+/** The choices in a tray, cheapest unlock first. */
 function trayOptions(s: State, cat: string): { id: string; icon: string; lock?: number }[] {
-  const lock = (n: number) => (s.stars < n ? n : 0);
-  if (cat === 'cat:hab') return (Object.keys(BIOMES) as Biome[]).map(b => ({ id: 'hab:' + b, icon: 'hab:' + b, lock: lock(BIOMES[b].unlock) }));
-  if (cat === 'cat:animal') return (Object.keys(SPECIES) as SpeciesId[]).map(k => ({ id: 'animal:' + k, icon: SPECIES[k].icon, lock: lock(SPECIES[k].unlock) }));
-  if (cat === 'cat:food') return (Object.keys(FOODS) as FoodId[]).map(k => ({ id: 'food:' + k, icon: FOODS[k].icon, lock: lock(FOODS[k].unlock) }));
-  return (Object.keys(ITEMS) as ItemId[]).map(k => ({ id: 'item:' + k, icon: ITEMS[k].icon, lock: lock(ITEMS[k].unlock) }));
+  const list = <K extends string>(prefix: string, rec: Record<K, { unlock: number }>, icon: (k: K) => string) =>
+    (Object.keys(rec) as K[])
+      .sort((p, q) => rec[p].unlock - rec[q].unlock)
+      .map(k => ({ id: prefix + k, icon: icon(k), lock: s.stars < rec[k].unlock ? rec[k].unlock : 0 }));
+  if (cat === 'cat:hab') return list('hab:', BIOMES, k => 'hab:' + k);
+  if (cat === 'cat:decor') return list('decor:', DECOR, k => DECOR[k].icon);
+  if (cat === 'cat:animal') return list('animal:', SPECIES, k => SPECIES[k].icon);
+  if (cat === 'cat:food') return list('food:', FOODS, k => FOODS[k].icon);
+  return list('item:', ITEMS, k => ITEMS[k].icon);
 }
 
 export function layout(s: State, v: View): Layout {
   const u = v.u;
   const gap = 6;
-  const ids = ['hand', 'cat:hab', 'path', 'stand', 'cat:animal', 'cat:food', 'cat:item', 'vet', 'remove'];
+  const ids = ['hand', 'cat:hab', 'path', 'stand', 'cat:decor', 'cat:animal', 'cat:food', 'cat:item', 'vet', 'smash'];
   const size = Math.max(48, Math.min(68 * u, (v.w - gap) / ids.length - gap));
   const barH = size + gap * 2;
   const barTop = v.h - barH;
@@ -212,7 +224,7 @@ export function layout(s: State, v: View): Layout {
   let x = row(ids.length);
   const bar = ids.map(id => {
     const mine = catOf(v.tool) === id;
-    const icon = id === 'hand' ? '✋' : id === 'vet' ? '👩‍⚕️' : id === 'remove' ? '❌'
+    const icon = id === 'hand' ? '✋' : id === 'vet' ? '👩‍⚕️'
       : CAT_ICON[id] ? (mine ? iconOf(v.tool) : CAT_ICON[id]) : id;
     const b: Btn = { id, icon, x, y: barTop + gap, w: size, h: size };
     x += size + gap;
@@ -250,8 +262,8 @@ export function layout(s: State, v: View): Layout {
     const bw = Math.min(v.w - 16, 980), bh = Math.min(v.h - 16, 720);
     const box = { x: (v.w - bw) / 2, y: (v.h - bh) / 2, w: bw, h: bh };
     const pad = 12, head = 68;
-    const all = Object.keys(SPECIES) as SpeciesId[];
-    const cols = 4, rows = Math.ceil(all.length / cols);
+    const all = (Object.keys(SPECIES) as SpeciesId[]).sort((p, q) => SPECIES[p].unlock - SPECIES[q].unlock);
+    const cols = Math.ceil(Math.sqrt(all.length * 1.4)), rows = Math.ceil(all.length / cols);
     const cw = (bw - pad * (cols + 1)) / cols, ch = (bh - head - pad * (rows + 1)) / rows;
     journal = {
       box,
@@ -373,6 +385,27 @@ function drawHabitat(ctx: CanvasRenderingContext2D, s: State, v: View, h: Habita
   if (h.animals.length) {
     const n = Math.max(...h.animals.map(a => hearts(h, a)));
     for (let i = 0; i < 3; i++) sprite(ctx, '❤️', x + w / 2 + (i - 1) * t * 0.4, y + t * 0.34, t * 0.32, i < n ? 1 : 0.25);
+    // A sparkle shows that a decoration nearby is doubling this habitat's wows.
+    if (boosted(s, h)) sprite(ctx, '✨', x + w / 2 + t * 0.85, y + t * 0.32, t * 0.36);
+  }
+
+  // Cracks from the wrecking ball.
+  if (h.hits > 0) {
+    ctx.strokeStyle = INK;
+    ctx.lineWidth = Math.max(2, t * 0.05);
+    ctx.lineJoin = 'round';
+    ctx.beginPath();
+    for (let i = 0; i < h.hits * 3; i++) {
+      const a = i * 2.1 + h.id;
+      let px = x + w / 2 + Math.cos(a) * t * 0.3, py = y + w / 2 + Math.sin(a) * t * 0.3;
+      ctx.moveTo(px, py);
+      for (let k = 1; k <= 3; k++) {
+        px += Math.cos(a + (k % 2 ? 0.5 : -0.5)) * t * 0.42;
+        py += Math.sin(a + (k % 2 ? 0.5 : -0.5)) * t * 0.42;
+        ctx.lineTo(px, py);
+      }
+    }
+    ctx.stroke();
   }
 }
 
@@ -447,7 +480,7 @@ function drawGoal(ctx: CanvasRenderingContext2D, s: State, v: View, L: Layout): 
     sprite(ctx, SPECIES[g.species].icon, x, cy - 8 * u, 28 * u);
     for (let i = 0; i < g.n; i++) sprite(ctx, '❤️', x + (26 + i * 17) * u, cy - 8 * u, 14 * u, i < p[0] ? 1 : 0.25);
   } else {
-    sprite(ctx, g.kind === 'wows' ? '🤩' : 'stand', x, cy - 8 * u, 28 * u);
+    sprite(ctx, g.kind === 'wows' ? '🤩' : g.kind === 'decor' ? 'flowers' : 'stand', x, cy - 8 * u, 28 * u);
     label(ctx, `${p[0]}/${p[1]}`, x + 22 * u, cy - 8 * u, 17 * u);
   }
   sprite(ctx, '⭐', x - 4 * u, cy + 18 * u, 14 * u);
@@ -512,7 +545,11 @@ function drawJournal(ctx: CanvasRenderingContext2D, s: State, v: View, J: NonNul
 export function draw(ctx: CanvasRenderingContext2D, s: State, v: View, L: Layout): void {
   const t = v.tile, ox = v.camX, oy = v.camY, b = bounds(s);
   ctx.fillStyle = '#7fb46a';
-  ctx.fillRect(0, 0, v.w, v.h);
+  ctx.fillRect(-20, -20, v.w + 40, v.h + 40);
+
+  // The world shakes for a moment after a smash; the interface stays still.
+  ctx.save();
+  if (v.shake > 0) ctx.translate((Math.random() - 0.5) * 14 * Math.min(1, v.shake * 4), (Math.random() - 0.5) * 14 * Math.min(1, v.shake * 4));
 
   // Only tiles on screen are drawn.
   const vx0 = Math.max(b.x0, Math.floor(-ox / t) - 1), vx1 = Math.min(b.x1, Math.ceil((v.w - ox) / t) + 1);
@@ -524,7 +561,7 @@ export function draw(ctx: CanvasRenderingContext2D, s: State, v: View, L: Layout
       ctx.fillStyle = (tx + ty) % 2 ? '#c4e69d' : '#b8de90';
       ctx.fillRect(ox + tx * t, oy + ty * t, t + 0.5, t + 0.5);
       const k = hash(tx, ty);
-      if (k < 16 && !walkable(s, tx, ty) && !standAt(s, tx, ty) && !habitatAt(s, tx, ty))
+      if (k < 16 && !walkable(s, tx, ty) && !standAt(s, tx, ty) && !decorAt(s, tx, ty) && !habitatAt(s, tx, ty))
         sprite(ctx, k < 10 ? 'tuft' : 'flower', ox + (tx + 0.5) * t, oy + (ty + 0.5) * t, t * 0.42);
     }
   }
@@ -571,6 +608,12 @@ export function draw(ctx: CanvasRenderingContext2D, s: State, v: View, L: Layout
     const cx = ox + (st.x + 0.5) * t, cy = oy + (st.y + 0.5) * t;
     shadow(ctx, cx, cy + t * 0.4, t * 0.4);
     sprite(ctx, 'stand', cx, cy, t * 0.85);
+  }
+
+  for (const d of s.decor) {
+    const cx = ox + (d.x + 0.5) * t, cy = oy + (d.y + 0.5) * t;
+    shadow(ctx, cx, cy + t * 0.38, t * 0.34);
+    sprite(ctx, DECOR[d.kind].icon, cx, cy, t * 0.82);
   }
 
   for (const h of s.habitats) if (!v.drag || v.drag.habId !== h.id) drawHabitat(ctx, s, v, h);
@@ -648,6 +691,19 @@ export function draw(ctx: CanvasRenderingContext2D, s: State, v: View, L: Layout
     }
     ctx.stroke();
   }
+
+  // Smash effects: flying debris and the ball itself.
+  for (const p of v.parts) {
+    ctx.globalAlpha = Math.min(1, p.t * 3);
+    ctx.fillStyle = p.c;
+    ctx.fillRect(ox + (p.x + 0.5 - p.r) * t, oy + (p.y + 0.5 - p.r) * t, p.r * 2 * t, p.r * 2 * t);
+  }
+  ctx.globalAlpha = 1;
+  if (v.ball) {
+    const k = v.ball.t / 0.25; // 1 at impact, 0 when gone
+    sprite(ctx, 'smash', ox + (v.ball.x + 0.5) * t, oy + (v.ball.y + 0.5 - (1 - k) * 0.6) * t, t * 1.1, Math.min(1, k * 2));
+  }
+  ctx.restore();
 
   // ---- interface
   card(ctx, L.star);

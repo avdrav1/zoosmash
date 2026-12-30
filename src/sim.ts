@@ -1,8 +1,8 @@
 // The simulation: all game state and rules. Nothing here touches the canvas.
 // Time advances only through step(), in fixed steps of T.step seconds.
 
-import { T, GATE, SPECIES, FOODS, ITEMS, GOALS, BIOMES, PLOTS } from './data';
-import type { Biome, FoodId, ItemId, SpeciesId } from './data';
+import { T, GATE, SPECIES, FOODS, ITEMS, GOALS, BIOMES, PLOTS, DECOR } from './data';
+import type { Biome, FoodId, ItemId, SpeciesId, DecorId } from './data';
 
 export interface Animal {
   id: number;
@@ -26,6 +26,8 @@ export interface Habitat {
   poops: { x: number; y: number }[]; // offsets inside the habitat
   poopT: number;
   loveT: number; // seconds two animals have both held three hearts
+  hits: number; // wrecking-ball hits taken
+  hitT: number; // seconds until the cracks mend
 }
 
 export interface Visitor {
@@ -63,6 +65,7 @@ export interface State {
   habitats: Habitat[];
   paths: Record<string, true>;
   stands: { id: number; x: number; y: number }[];
+  decor: { id: number; x: number; y: number; kind: DecorId }[];
   visitors: Visitor[];
   extras: number[]; // seconds left for visitors that are counted, not drawn
   vets: Vet[];
@@ -92,7 +95,7 @@ export const key = (x: number, y: number): string => x + ',' + y;
 export function newState(seed = 1): State {
   return {
     seed, nextId: 1, time: 0, stars: 0, wows: 0, goal: 0, goalBase: 0,
-    habitats: [], paths: {}, stands: [], visitors: [], extras: [], vets: [],
+    habitats: [], paths: {}, stands: [], decor: [], visitors: [], extras: [], vets: [],
     spawnT: 5, fx: [], guideDone: false,
     journal: [], event: null, eventT: T.firstEvent, events: [], seenStars: 0, muted: false,
   };
@@ -141,11 +144,21 @@ export function standAt(s: State, x: number, y: number) {
   return s.stands.find(st => st.x === x && st.y === y);
 }
 
+export function decorAt(s: State, x: number, y: number) {
+  return s.decor.find(d => d.x === x && d.y === y);
+}
+
+/** True when a decoration stands close enough to brighten the habitat. */
+export function boosted(s: State, h: Habitat): boolean {
+  const r = T.decorRange, n = T.habSize;
+  return s.decor.some(d => d.x >= h.x - r && d.x < h.x + n + r && d.y >= h.y - r && d.y < h.y + n + r);
+}
+
 function tileFree(s: State, x: number, y: number, ignoreHab = 0): boolean {
   if (!inBounds(s, x, y)) return false;
   if (x === GATE.x && y === GATE.y) return false;
   if (s.paths[key(x, y)]) return false;
-  if (standAt(s, x, y)) return false;
+  if (standAt(s, x, y) || decorAt(s, x, y)) return false;
   const h = habitatAt(s, x, y);
   return !h || h.id === ignoreHab;
 }
@@ -257,7 +270,7 @@ export function reachableHabitats(s: State): Habitat[] {
 export function placeHabitat(s: State, x: number, y: number, biome: Biome): number {
   if (!unlocked(s, BIOMES[biome].unlock) || !canPlaceHabitat(s, x, y)) return 0;
   const id = s.nextId++;
-  s.habitats.push({ id, x, y, biome, animals: [], food: null, bowl: 0, items: [], poops: [], poopT: 0, loveT: 0 });
+  s.habitats.push({ id, x, y, biome, animals: [], food: null, bowl: 0, items: [], poops: [], poopT: 0, loveT: 0, hits: 0, hitT: 0 });
   return id;
 }
 
@@ -331,21 +344,40 @@ export function callVet(s: State, habId: number): boolean {
   return true;
 }
 
-/** Removes a path or stand. On a habitat, removes one animal, then the empty habitat. */
-export function removeAt(s: State, x: number, y: number): boolean {
+export type Smashed = 'path' | 'stand' | 'decor' | 'crack' | 'habitat';
+
+/**
+ * Swings the wrecking ball at a tile. Paths, stands, and decorations go in one
+ * hit. A habitat cracks and falls on the last of T.smashHits; its animals are
+ * sent home unharmed.
+ */
+export function smashAt(s: State, x: number, y: number): Smashed | null {
   if (s.paths[key(x, y)]) {
     delete s.paths[key(x, y)];
-    return true;
+    return 'path';
   }
   const st = standAt(s, x, y);
   if (st) {
     s.stands.splice(s.stands.indexOf(st), 1);
-    return true;
+    return 'stand';
+  }
+  const d = decorAt(s, x, y);
+  if (d) {
+    s.decor.splice(s.decor.indexOf(d), 1);
+    return 'decor';
   }
   const h = habitatAt(s, x, y);
-  if (!h) return false;
-  if (h.animals.length) h.animals.pop();
-  else s.habitats.splice(s.habitats.indexOf(h), 1);
+  if (!h) return null;
+  h.hits++;
+  h.hitT = T.smashReset;
+  if (h.hits < T.smashHits) return 'crack';
+  s.habitats.splice(s.habitats.indexOf(h), 1);
+  return 'habitat';
+}
+
+export function placeDecor(s: State, x: number, y: number, kind: DecorId): boolean {
+  if (!unlocked(s, DECOR[kind].unlock) || !tileFree(s, x, y)) return false;
+  s.decor.push({ id: s.nextId++, x, y, kind });
   return true;
 }
 
@@ -374,6 +406,7 @@ export function goalProgress(s: State): [number, number] | null {
   if (!g) return null;
   if (g.kind === 'wows') return [Math.min(g.n, s.wows - s.goalBase), g.n];
   if (g.kind === 'stand') return [Math.min(g.n, s.stands.length), g.n];
+  if (g.kind === 'decor') return [Math.min(g.n, s.decor.length), g.n];
   let best = 0;
   for (const h of s.habitats)
     for (const a of h.animals) if (a.species === g.species) best = Math.max(best, hearts(h, a));
@@ -463,6 +496,11 @@ function arrive(s: State, v: Visitor): void {
         s.stars++;
         s.wows++;
         addFx(s, v.x, v.y - 0.8, '⭐');
+        if (boosted(s, h)) {
+          // A decoration nearby makes the wow worth a second star.
+          s.stars++;
+          addFx(s, v.x + 0.45, v.y - 0.5, '⭐');
+        }
         emit(s, 'wow');
       }
     }
@@ -609,6 +647,7 @@ export function step(s: State): void {
   for (const v of s.vets) if (v.animalId != null) treating.add(v.animalId);
 
   for (const h of s.habitats) {
+    if (h.hits > 0 && (h.hitT -= dt) <= 0) h.hits = 0;
     if (h.animals.some(a => a.status !== 'dead')) {
       h.bowl = Math.max(0, h.bowl - dt);
       h.poopT += dt;
@@ -699,7 +738,7 @@ export function step(s: State): void {
 
 // ------------------------------------------------------------------- save
 
-const SAVE_VERSION = 2;
+const SAVE_VERSION = 3;
 
 export function exportSave(s: State): string {
   return JSON.stringify({ version: SAVE_VERSION, state: s });
@@ -712,11 +751,15 @@ export function importSave(raw: string): State | null {
     if (!data || typeof data !== 'object' || !data.state) return null;
     const st = data.state as State;
     if (!Array.isArray(st.habitats) || typeof st.stars !== 'number') return null;
-    if (data.version !== 1 && data.version !== SAVE_VERSION) return null;
+    if (![1, 2, SAVE_VERSION].includes(data.version)) return null;
     // newState() supplies every field added since the save was written (version 1
-    // had no journal, events, or sound setting).
+    // had no journal, events, or sound setting; version 2 had no decorations).
     const s: State = { ...newState(st.seed), ...st };
-    for (const h of s.habitats) h.loveT = h.loveT ?? 0;
+    for (const h of s.habitats) {
+      h.loveT = h.loveT ?? 0;
+      h.hits = h.hits ?? 0;
+      h.hitT = h.hitT ?? 0;
+    }
     if (data.version === 1) s.seenStars = s.stars; // no fanfare for unlocks already earned
     s.events = [];
     return s;

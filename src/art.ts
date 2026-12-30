@@ -761,3 +761,209 @@ Object.assign(ART, {
   'hab:ice': habIcon('#d9f1ff', '#ffffff'),
   'hab:water': habIcon('#6ec3f0', '#a3dcf7'),
 });
+
+// ------------------------------------- smash tool, decorations, more species
+
+function elephant(g: G): void {
+  const C = '#9aa5b5', D = '#7f8a9b';
+  line(g, INK, 4, -32, 0, -38, 14);
+  fill(g, '#5f6875', E(-38, 16, 3, 4));
+  shape(g, D, [R(-18, 14, 11, 26, 4), R(8, 14, 11, 26, 4)]);
+  shape(g, C, [E(-6, 4, 28, 20), R(-28, 12, 13, 29, 5), R(-2, 12, 13, 29, 5), E(22, -12, 18, 17)]);
+  twoTone(g, C, 15, 10, () => {
+    g.moveTo(35, -6);
+    g.quadraticCurveTo(48, 8, 41, 24);
+    g.quadraticCurveTo(39, 32, 47, 31);
+  });
+  shape(g, '#b9c2cf', [E(9, -10, 11, 16, 0.2)], 4);
+  fill(g, '#f3c1cb', E(9, -9, 6, 10, 0.2));
+  shape(g, '#fffaf0', [P(29, 1, 38, 5, 30, 8)], 3);
+  fill(g, '#e9edf5', E(-24, 39, 3, 2), E(-18, 39, 3, 2), E(2, 39, 3, 2), E(8, 39, 3, 2));
+  eye(g, 26, -17, 2.8);
+  blush(g, 23, -9);
+}
+
+function flamingo(g: G): void {
+  const C = '#ff8fb1', D = '#f26a94';
+  line(g, '#e8798f', 3.5, -2, 18, -2, 44);
+  line(g, '#e8798f', 3.5, 6, 18, 11, 30, 4, 38);
+  line(g, '#e8798f', 3.5, -8, 44, 3, 44);
+  twoTone(g, C, 11, 6.5, () => {
+    g.moveTo(14, 2);
+    g.bezierCurveTo(32, -6, 6, -22, 20, -36);
+  });
+  shape(g, C, [P(-16, 2, -32, 0, -20, 14), E(0, 8, 20, 14)]);
+  fill(g, D, E(-4, 8, 12, 8, 0.2));
+  shape(g, C, [E(22, -38, 8, 7)], 4);
+  shape(g, '#fff', [P(28, -41, 39, -35, 30, -32)], 3);
+  fill(g, '#2a1d14', P(34, -38, 39, -35, 33, -33));
+  fill(g, '#2a1d14', E(23, -40, 1.8, 1.8));
+}
+
+function crocodile(g: G): void {
+  const C = '#6fae4e', D = '#4e8a35';
+  shape(g, C, [P(-10, 2, -48, 10, -46, 18, -10, 20)]);
+  shape(g, D, [R(-20, 14, 10, 13, 4), R(8, 14, 10, 13, 4)], 4);
+  shape(g, D, [-22, -14, -6, 2].map(x => P(x, 2, x + 4, -7, x + 8, 2)), 3);
+  shape(g, C, [E(-4, 10, 24, 12), R(10, 0, 38, 14, 6), E(14, -3, 8, 7)]);
+  fill(g, '#cfe6a8', E(-2, 18, 18, 4));
+  line(g, INK, 2, 20, 10, 47, 9);
+  fill(g, '#fff', P(25, 10, 27, 14, 29, 10), P(33, 10, 35, 14, 37, 10), P(41, 10, 43, 13, 45, 10));
+  fill(g, '#2a1d14', E(45, 3, 1.4, 1.4));
+  fill(g, '#fff', E(14, -5, 4.2, 4.2));
+  fill(g, '#2a1d14', E(15, -5, 2, 2.6));
+}
+
+function panda(g: G): void {
+  const W = '#fdfdfd', B = '#2f2f38';
+  shape(g, B, [E(-15, -34, 8, 8), E(15, -34, 8, 8)], 4);
+  shape(g, B, [E(-14, 35, 10, 8), E(14, 35, 10, 8)], 4);
+  shape(g, B, [E(-20, 8, 8, 14, 0.3), E(20, 8, 8, 14, -0.3)], 4);
+  shape(g, W, [E(0, 14, 20, 22)]);
+  shape(g, W, [E(0, -18, 21, 18)]);
+  fill(g, B, E(-8, -18, 5.5, 7, 0.4), E(8, -18, 5.5, 7, -0.4));
+  fill(g, '#fff', E(-7, -19, 2.2, 2.2), E(7, -19, 2.2, 2.2));
+  fill(g, B, E(-7, -19, 1.1, 1.1), E(7, -19, 1.1, 1.1));
+  fill(g, B, E(0, -10, 3, 2.2));
+  g.strokeStyle = B;
+  g.lineWidth = 1.8;
+  g.beginPath();
+  g.arc(0, -8, 4, 0.2 * Math.PI, 0.8 * Math.PI);
+  g.stroke();
+  blush(g, -13, -9);
+  blush(g, 13, -9);
+}
+
+Object.assign(ART, {
+  '🐘': elephant,
+  '🦩': flamingo,
+  '🐊': crocodile,
+  '🐼': panda,
+
+  '🍌': (g: G) => {
+    shape(g, '#ffd84d', [g2 => {
+      g2.moveTo(-30, -16);
+      g2.quadraticCurveTo(-8, 34, 32, 10);
+      g2.quadraticCurveTo(0, 14, -20, -20);
+      g2.closePath();
+    }]);
+    fill(g, '#8b5a2b', E(-25, -18, 4, 3.5), E(31, 10, 3, 3));
+    line(g, '#f0bf2a', 2.5, -18, -4, -2, 14, 18, 14);
+  },
+  '🦐': (g: G) => {
+    line(g, INK, 2, 14, -14, 34, -26);
+    line(g, INK, 2, 16, -10, 38, -16);
+    shape(g, '#ff8f6b', [P(-4, 20, -18, 34, -22, 22, -30, 28, -22, 12)], 4);
+    twoTone(g, '#ff8f6b', 24, 17, () => g.arc(0, 0, 16, -0.25 * Math.PI, 0.75 * Math.PI, true));
+    g.strokeStyle = '#e06a48';
+    g.lineWidth = 2;
+    for (const a of [-0.6, -1.0, -1.4, -1.8, -2.2]) {
+      g.beginPath();
+      g.moveTo(9 * Math.cos(a * Math.PI + Math.PI), 9 * Math.sin(a * Math.PI + Math.PI));
+      g.lineTo(23 * Math.cos(a * Math.PI + Math.PI), 23 * Math.sin(a * Math.PI + Math.PI));
+      g.stroke();
+    }
+    fill(g, '#2a1d14', E(13, -9, 2.4, 2.4));
+  },
+  bamboo: (g: G) => {
+    for (const x of [-17, 0, 17]) {
+      shape(g, '#7cc35a', [R(x - 5.5, -36 + Math.abs(x) * 0.4, 11, 70 - Math.abs(x) * 0.4, 4)], 4);
+      for (const y of [-12, 10]) line(g, '#4e8a35', 2.5, x - 5, y, x + 5, y);
+    }
+    shape(g, '#5fae45', [E(-28, -22, 10, 4, -0.5), E(28, -24, 10, 4, 0.5), E(10, -34, 9, 3.5, -0.4)], 3);
+  },
+  pool: (g: G) => {
+    shape(g, '#8b6b4a', [E(0, 8, 40, 23)]);
+    fill(g, '#b08a62', E(-3, 5, 29, 14));
+    fill(g, '#c9a57c', E(-10, 0, 10, 4, -0.2));
+    shape(g, '#b08a62', [E(22, 14, 5, 4)], 2.5);
+  },
+  swing: (g: G) => {
+    twoTone(g, '#b5793f', 9, 4.5, () => {
+      g.moveTo(-32, 40);
+      g.lineTo(-22, -36);
+      g.lineTo(22, -36);
+      g.lineTo(32, 40);
+    });
+    line(g, INK, 2.5, 0, -36, 0, 2);
+    for (const [c, w] of [[INK, 15], ['#3a3a44', 9]] as [string, number][]) {
+      g.strokeStyle = c;
+      g.lineWidth = w;
+      g.beginPath();
+      g.arc(0, 15, 12, 0, TAU);
+      g.stroke();
+    }
+  },
+
+  bench: (g: G) => {
+    shape(g, '#8b5a2b', [R(-30, 16, 8, 20, 2), R(22, 16, 8, 20, 2)], 4);
+    shape(g, '#c98b4f', [R(-34, -14, 68, 14, 4), R(-37, 6, 74, 12, 4)]);
+    line(g, '#a06a35', 2, -30, -7, 30, -7);
+    line(g, INK, 4, -26, 0, -26, 6);
+    line(g, INK, 4, 26, 0, 26, 6);
+  },
+  flowers: (g: G) => {
+    shape(g, '#8b5a2b', [R(-36, 8, 72, 26, 9)]);
+    fill(g, '#6f4520', R(-30, 12, 60, 8, 4));
+    const blooms: [number, string, string][] = [[-23, '#f0485a', '#ffd23f'], [-8, '#ffd23f', '#ff8a00'], [8, '#ff7eb6', '#ffd23f'], [23, '#fff', '#ffd23f']];
+    for (const [x, c, mid] of blooms) {
+      const y = x % 2 ? -18 : -12;
+      line(g, '#5c8a3a', 4, x, 14, x, y + 6);
+      shape(g, c, [E(x, y, 9, 9)], 3);
+      fill(g, mid, E(x, y, 3.5, 3.5));
+    }
+  },
+  pine: (g: G) => {
+    shape(g, '#9b6a3c', [R(-5, 22, 10, 20, 3)]);
+    shape(g, '#3f9a57', [P(-30, 26, 0, -8, 30, 26), P(-24, 6, 0, -26, 24, 6), P(-17, -14, 0, -44, 17, -14)]);
+    fill(g, '#62bd78', P(-8, -22, 0, -36, 3, -22), P(-12, -2, -2, -18, 2, -2), P(-16, 18, -4, 2, 0, 18));
+  },
+  lamp: (g: G) => {
+    fill(g, 'rgba(255,236,140,0.4)', E(0, -24, 26, 26));
+    shape(g, '#5a6270', [R(-4, -12, 8, 54, 3), R(-13, 36, 26, 8, 3)]);
+    shape(g, '#ffe27a', [E(0, -24, 13, 15)]);
+    fill(g, '#fff7c2', E(-4, -29, 4, 5));
+    shape(g, '#5a6270', [R(-13, -44, 26, 8, 3)], 4);
+  },
+  flag: (g: G) => {
+    shape(g, '#8f95a1', [R(-28, 36, 18, 8, 3)], 4);
+    shape(g, '#c3c9d3', [R(-22, -44, 6, 84, 3)]);
+    shape(g, '#f0485a', [P(-16, -42, 32, -32, -16, -14)]);
+    shape(g, '#ffd23f', [starPath(-4, -30, 7, 3.2)], 2);
+  },
+  fountain: (g: G) => {
+    twoTone(g, '#8fd4f7', 7, 3.5, () => {
+      g.moveTo(-2, -12);
+      g.quadraticCurveTo(-18, -40, -26, -4);
+      g.moveTo(2, -12);
+      g.quadraticCurveTo(18, -40, 26, -4);
+      g.moveTo(0, -12);
+      g.lineTo(0, -40);
+    });
+    shape(g, '#aab7c8', [E(0, 26, 40, 15)]);
+    fill(g, '#6ec3f0', E(0, 23, 33, 9.5));
+    fill(g, '#a9def8', E(-10, 21, 10, 3));
+    shape(g, '#aab7c8', [R(-6, -6, 12, 30, 3), E(0, -8, 19, 6.5)]);
+    fill(g, '#6ec3f0', E(0, -9, 14, 3.5));
+  },
+
+  smash: (g: G) => {
+    for (let i = 0; i < 5; i++) shape(g, '#8f95a1', [E(-26 + i * 6.5, -44 + i * 8, 4, 4)], 3);
+    shape(g, '#3a3a44', [E(8, 10, 27, 27)]);
+    fill(g, '#6b6b78', E(-3, -2, 9, 6, -0.6));
+    fill(g, '#55555f', E(18, 22, 5, 3.5, -0.6));
+  },
+  boom: (g: G) => {
+    const spiky = (outer: number, inner: number): PathFn => g2 => {
+      for (let i = 0; i < 18; i++) {
+        const a = (i * TAU) / 18, r = i % 2 ? inner : outer * (i % 4 ? 1 : 0.85);
+        if (i) g2.lineTo(r * Math.cos(a), r * Math.sin(a));
+        else g2.moveTo(r * Math.cos(a), r * Math.sin(a));
+      }
+      g2.closePath();
+    };
+    shape(g, '#ffd23f', [spiky(46, 26)], 5);
+    fill(g, '#ff8a00', spiky(30, 16));
+    fill(g, '#fff', spiky(14, 7));
+  },
+});

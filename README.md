@@ -25,7 +25,9 @@ This build covers milestones 1 to 8 of the build prompt, except offline support.
 
 ## What is in the game
 
-- Four biomes (grass, sand, ice, water) and eight species, unlocked by lifetime stars.
+- Four biomes (grass, sand, ice, water) and thirteen species, unlocked by lifetime stars.
+- The smash tool: a wrecking ball that knocks down paths, stands, and decorations in one hit and a habitat in three.
+- Six decorations. One within two tiles of a habitat doubles the stars from its wows.
 - Three needs per animal, hearts, food bowls, poop, sickness, death, and the Vet.
 - Paths, visitors with wow / thirsty / lost bubbles, drink stands.
 - The zoo grows in four steps, at 10, 25, 45, and 70 stars.
@@ -33,11 +35,11 @@ This build covers milestones 1 to 8 of the build prompt, except offline support.
 - Journal: a sticker and a fact the first time each species reaches three hearts.
 - Events: an escaped monkey to tap, a rainy day, and a school trip.
 - Sound effects with a mute button.
-- Twelve goal cards, the pointing-hand guide, and saving to localStorage (version 1 saves migrate).
+- Eighteen goal cards, the pointing-hand guide, and saving to localStorage (version 1 and 2 saves migrate).
 
 ## Choices made while building
 
-- The build bar groups habitats, animals, food, and toys into trays, because 27 tools do not fit one row.
+- The build bar groups habitats, decorations, animals, food, and toys into trays, because the tools do not fit one row.
 - The drink stand is unlocked from the start.
 - A visitor who drinks at a stand can be wowed a second time by each habitat.
 - In the rain, visitors head for a stand and each one who shelters earns a star. Rain only happens if the zoo has a stand.
@@ -45,7 +47,8 @@ This build covers milestones 1 to 8 of the build prompt, except offline support.
 - A habitat holds at most two toys; a third replaces the oldest.
 - Babies stay small for 5 minutes.
 - The Vet treats every sick or dead animal in the habitat she is sent to.
-- The remove tool takes one animal out of a habitat per tap, then removes the empty habitat.
+- The smash tool replaced the remove tool. Animals in a smashed habitat are sent home unharmed. Cracks mend after 4 seconds, and dragging smashes paths only, so a slip cannot level a habitat.
+- New goal cards are added at the end of the list, because saves store the card's position.
 - The new-zoo button is inside the journal and needs a second tap.
 - The zoo pauses while the journal is open.
 

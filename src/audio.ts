@@ -32,6 +32,22 @@ function tone(freq: number, dur: number, type: OscillatorType = 'sine', delay = 
   osc.stop(t0 + dur + 0.02);
 }
 
+/** A short burst of filtered noise, for crunches. */
+function noise(dur: number, vol: number, cutoff: number, delay = 0): void {
+  if (!ac) return;
+  const n = Math.floor(ac.sampleRate * dur);
+  const buf = ac.createBuffer(1, n, ac.sampleRate);
+  const data = buf.getChannelData(0);
+  for (let i = 0; i < n; i++) data[i] = (Math.random() * 2 - 1) * (1 - i / n);
+  const src = ac.createBufferSource(), filter = ac.createBiquadFilter(), gain = ac.createGain();
+  src.buffer = buf;
+  filter.type = 'lowpass';
+  filter.frequency.value = cutoff;
+  gain.gain.value = vol;
+  src.connect(filter).connect(gain).connect(ac.destination);
+  src.start(ac.currentTime + delay);
+}
+
 const notes = (list: number[], gap: number, dur: number, type: OscillatorType = 'triangle', vol = 0.1): void =>
   list.forEach((f, i) => tone(f, dur, type, i * gap, vol));
 
@@ -41,7 +57,15 @@ const SFX: Record<string, () => void> = {
   animal: () => notes([440, 660], 0.07, 0.1),
   feed: () => notes([392, 494], 0.06, 0.08),
   scoop: () => tone(700, 0.09, 'sine', 0, 0.08, 1100),
-  remove: () => tone(300, 0.12, 'triangle', 0, 0.08, 180),
+  crack: () => {
+    noise(0.12, 0.25, 1800);
+    tone(140, 0.12, 'triangle', 0, 0.12, 80);
+  },
+  smash: () => {
+    noise(0.35, 0.4, 1200);
+    noise(0.2, 0.2, 3000, 0.05);
+    tone(110, 0.3, 'sine', 0, 0.2, 45);
+  },
   error: () => tone(160, 0.16, 'square', 0, 0.05),
   wow: () => notes([784, 1047], 0.08, 0.14, 'sine', 0.08),
   goal: () => notes([523, 659, 784, 1047], 0.09, 0.18),

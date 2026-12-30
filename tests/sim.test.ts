@@ -2,7 +2,7 @@ import { describe, it, expect } from 'vitest';
 import { T, GATE, GOALS } from '../src/data';
 import {
   newState, step, placeHabitat, moveHabitat, setPath, placeStand, addAnimal, setFood, refill,
-  addItem, scoop, callVet, removeAt, hearts, baseHearts, exportSave, importSave, reachableHabitats,
+  addItem, scoop, callVet, smashAt, placeDecor, boosted, hearts, baseHearts, exportSave, importSave, reachableHabitats,
   goalProgress, skipGoal, canPlaceHabitat, bounds, isBaby, catchMonkey,
 } from '../src/sim';
 import { SPECIES } from '../src/data';
@@ -39,12 +39,8 @@ describe('building', () => {
     const { s, id } = zebraZoo();
     expect(moveHabitat(s, id, 9, 20)).toBe(true);
     expect(s.habitats[0].x).toBe(9);
-    expect(removeAt(s, GATE.x, 27)).toBe(true); // path
-    expect(removeAt(s, 9, 20)).toBe(true); // one zebra
-    expect(s.habitats[0].animals.length).toBe(1);
-    removeAt(s, 9, 20);
-    removeAt(s, 9, 20);
-    expect(s.habitats.length).toBe(0);
+    expect(smashAt(s, GATE.x, 27)).toBe('path');
+    expect(smashAt(s, 0, 0)).toBeNull();
   });
 
   it('keeps one species per habitat and caps it at four', () => {
@@ -395,14 +391,76 @@ describe('save migration', () => {
     run(s, 20);
     const old = JSON.parse(exportSave(s));
     old.version = 1;
-    for (const k of ['journal', 'event', 'eventT', 'events', 'seenStars', 'muted']) delete old.state[k];
-    for (const h of old.state.habitats) delete h.loveT;
+    for (const k of ['journal', 'event', 'eventT', 'events', 'seenStars', 'muted', 'decor']) delete old.state[k];
+    for (const h of old.state.habitats) for (const k of ['loveT', 'hits', 'hitT']) delete h[k];
     const loaded = importSave(JSON.stringify(old))!;
     expect(loaded.habitats.length).toBe(1);
     expect(loaded.habitats[0].loveT).toBe(0);
     expect(loaded.journal).toEqual([]);
+    expect(loaded.decor).toEqual([]);
+    expect(loaded.habitats[0].hits).toBe(0);
     expect(loaded.stars).toBe(s.stars);
     step(loaded); // still runs
     expect(importSave('{"version":99,"state":{"habitats":[],"stars":0}}')).toBeNull();
+  });
+});
+
+describe('the smash tool', () => {
+  it('knocks down paths, stands, and decorations in one hit', () => {
+    const { s } = zebraZoo();
+    placeStand(s, 10, 28);
+    placeDecor(s, 11, 28, 'bench');
+    expect(smashAt(s, 10, 28)).toBe('stand');
+    expect(smashAt(s, 11, 28)).toBe('decor');
+    expect(s.stands.length + s.decor.length).toBe(0);
+  });
+
+  it('takes three hits to knock down a habitat', () => {
+    const { s } = zebraZoo();
+    expect(smashAt(s, 13, 22)).toBe('crack');
+    expect(smashAt(s, 14, 23)).toBe('crack');
+    expect(s.habitats[0].animals.length).toBe(2); // nobody is hurt by a crack
+    expect(smashAt(s, 15, 24)).toBe('habitat');
+    expect(s.habitats.length).toBe(0);
+  });
+
+  it('mends a cracked habitat that is left alone', () => {
+    const { s } = zebraZoo();
+    smashAt(s, 13, 22);
+    smashAt(s, 13, 22);
+    run(s, T.smashReset + 1);
+    expect(s.habitats[0].hits).toBe(0);
+    expect(smashAt(s, 13, 22)).toBe('crack');
+  });
+});
+
+describe('decorations', () => {
+  it('places only on free tiles and respects unlocks', () => {
+    const { s } = zebraZoo();
+    expect(placeDecor(s, 14, 23, 'bench')).toBe(false); // inside the habitat
+    expect(placeDecor(s, GATE.x, 27, 'bench')).toBe(false); // on the path
+    expect(placeDecor(s, 10, 28, 'fountain')).toBe(false); // locked
+    expect(placeDecor(s, 10, 28, 'bench')).toBe(true);
+    expect(placeDecor(s, 10, 28, 'flowers')).toBe(false); // taken
+    expect(setPath(s, 10, 28)).toBe(false);
+  });
+
+  it('brightens only habitats within range', () => {
+    const { s, h } = zebraZoo();
+    placeDecor(s, 20, 29, 'bench');
+    expect(boosted(s, h)).toBe(false);
+    placeDecor(s, 18, 22, 'bench'); // two tiles from the right edge
+    expect(boosted(s, h)).toBe(true);
+  });
+
+  it('doubles the stars from a wow', () => {
+    const plain = zebraZoo(), fancy = zebraZoo();
+    placeDecor(fancy.s, 12, 26, 'flowers');
+    plain.s.goal = fancy.s.goal = 99; // no goal stars in this count
+    run(plain.s, 12);
+    run(fancy.s, 12);
+    expect(plain.s.wows).toBeGreaterThan(0);
+    expect(fancy.s.wows).toBe(plain.s.wows);
+    expect(fancy.s.stars).toBe(plain.s.stars * 2);
   });
 });
