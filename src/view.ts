@@ -18,6 +18,7 @@ export interface View {
   cat: string | null; // open build-bar tray
   selected: number | null; // habitat id shown in the panel
   journal: boolean; // journal screen open
+  page: number; // journal page, when the cards do not fit one screen
   drag: { habId: number; x: number; y: number; ok: boolean } | null;
   hand: { x: number; y: number; down?: boolean } | null; // where the guide hand points
   resetArmed: number; // seconds left to confirm a new zoo
@@ -45,6 +46,7 @@ export interface Layout {
   tray: Btn[];
   trayBox: Box | null;
   barTop: number;
+  mapTop: number; // bottom edge of the top controls on a phone, else 0
   star: Btn;
   book: Btn;
   sound: Btn;
@@ -55,7 +57,10 @@ export interface Layout {
   event: Box | null;
   panel: Box | null; // needs panel for the selected habitat
   nameBtn: Btn | null; // name tag under the panel
-  journal: { box: Box; close: Btn; reset: Btn; cards: (Box & { id: SpeciesId })[] } | null;
+  journal: {
+    box: Box; close: Btn; reset: Btn; prev: Btn | null; next: Btn | null; page: number; pages: number;
+    cards: (Box & { id: SpeciesId })[];
+  } | null;
 }
 
 const PATH = '#ecd9a6';
@@ -222,18 +227,21 @@ export function layout(s: State, v: View): Layout {
   const u = v.u;
   const gap = 6;
   const ids = ['hand', 'cat:hab', 'path', 'cat:shop', 'cat:decor', 'cat:animal', 'cat:food', 'cat:item', 'vet', 'smash'];
-  const size = Math.max(48, Math.min(68 * u, (v.w - gap) / ids.length - gap));
-  const barH = size + gap * 2;
+  // On a phone held upright the buttons do not fit one row, so the bar wraps onto two.
+  const barRows = ids.length * (48 + gap) + gap <= v.w ? 1 : 2;
+  const perRow = Math.ceil(ids.length / barRows);
+  const size = Math.max(44, Math.min(barRows === 1 ? Math.max(48, 68 * u) : 64, (v.w - gap) / perRow - gap));
+  const barH = barRows * (size + gap) + gap;
   const barTop = v.h - barH;
-  const row = (n: number) => (v.w - (n * (size + gap) - gap)) / 2;
-
-  let x = row(ids.length);
-  const bar = ids.map(id => {
+  const barX = (v.w - (perRow * (size + gap) - gap)) / 2;
+  const bar = ids.map((id, i) => {
     const mine = catOf(v.tool) === id;
     const icon = id === 'hand' ? '✋' : id === 'vet' ? '👩‍⚕️'
       : CAT_ICON[id] ? (mine ? iconOf(v.tool) : CAT_ICON[id]) : id;
-    const b: Btn = { id, icon, x, y: barTop + gap, w: size, h: size };
-    x += size + gap;
+    const b: Btn = {
+      id, icon, w: size, h: size,
+      x: barX + (i % perRow) * (size + gap), y: barTop + gap + Math.floor(i / perRow) * (size + gap),
+    };
     return b;
   });
 
@@ -252,25 +260,45 @@ export function layout(s: State, v: View): Layout {
   }
 
   const b48 = Math.max(48, 48 * u);
-  const star: Btn = { id: 'star', icon: '⭐', x: 8, y: 8, w: Math.max(104, 104 * u), h: b48 };
-  const book: Btn = { id: 'book', icon: 'book', x: 8, y: star.y + star.h + 8, w: b48, h: b48 };
-  const sound: Btn = { id: 'sound', icon: s.muted ? 'mute' : 'sound', x: book.x + b48 + 8, y: book.y, w: b48, h: b48 };
-  const zoomIn: Btn = { id: 'zoomIn', icon: 'zoomIn', x: book.x, y: book.y + b48 + 8, w: b48, h: b48 };
-  const zoomOut: Btn = { id: 'zoomOut', icon: 'zoomOut', x: sound.x, y: zoomIn.y, w: b48, h: b48 };
-  const gw = Math.max(190, 190 * u);
+  const short = v.h < 560; // a phone on its side
+  const narrow = v.w < 600; // a phone held upright
+  const star: Btn = { id: 'star', icon: '⭐', x: 8, y: 8, w: narrow ? 96 : Math.max(104, 104 * u), h: b48 };
+  const gw = narrow ? Math.min(190, v.w - star.w - 24) : Math.max(190, 190 * u);
   const goal: Btn = { id: 'goal', icon: '', x: v.w - gw - 8, y: 8, w: gw, h: b48 + 12 };
   const skip: Btn | null = s.goal < GOALS.length
     ? { id: 'skip', icon: '⏭️', x: goal.x + goal.w - b48 - 6, y: goal.y + 6, w: b48, h: b48 }
     : null;
-  const event: Box | null = s.event ? { x: goal.x, y: goal.y + goal.h + 10, w: goal.w, h: 44 } : null;
+  // Journal, sound, and zoom: a 2 x 2 block under the stars on a big screen,
+  // one row beside the stars on a short screen, one row of their own on a narrow one.
+  const row2 = narrow && !short;
+  const row2Y = goal.y + goal.h + 8;
+  const [book, sound, zoomIn, zoomOut] = ['book', 'sound', 'zoomIn', 'zoomOut'].map((id, i): Btn => {
+    const icon = id === 'sound' ? (s.muted ? 'mute' : 'sound') : id;
+    if (short) return { id, icon, x: star.x + star.w + 8 + i * (b48 + 8), y: 8, w: b48, h: b48 };
+    if (narrow) return { id, icon, x: 8 + i * (b48 + 8), y: row2Y, w: b48, h: b48 };
+    return { id, icon, x: 8 + (i % 2) * (b48 + 8), y: star.y + star.h + 8 + Math.floor(i / 2) * (b48 + 8), w: b48, h: b48 };
+  });
+  const event: Box | null = !s.event ? null
+    : row2 ? { x: zoomOut.x + b48 + 8, y: row2Y, w: v.w - (zoomOut.x + b48 + 16), h: b48 }
+      : { x: goal.x, y: goal.y + goal.h + 10, w: goal.w, h: 44 };
+  // Where the map can show without sitting under the top controls.
+  const mapTop = row2 ? row2Y + b48 + 8 : short ? star.y + star.h + 8 : 0;
 
+  // The habitat panel: top center on a wide screen, below the other controls
+  // on an upright phone, and in one row with its name tag on a phone on its
+  // side, so the habitat itself stays in view.
   const pu = Math.max(1, u);
-  const panel: Box | null = v.selected != null && !v.journal
-    ? { x: (v.w - 330 * pu) / 2, y: v.w < 900 ? goal.y + goal.h + 8 : 8, w: 330 * pu, h: 64 * pu }
-    : null;
-  const nameBtn: Btn | null = panel
-    ? { id: 'name', icon: 'pencil', x: panel.x, y: panel.y + panel.h + 8, w: panel.w, h: Math.max(48, 46 * pu) }
-    : null;
+  const pw = Math.min(330 * pu, v.w - 16);
+  let panel: Box | null = null, nameBtn: Btn | null = null;
+  if (v.selected != null && !v.journal) {
+    if (short) {
+      panel = { x: 8, y: mapTop, w: pw, h: 64 * pu };
+      nameBtn = { id: 'name', icon: 'pencil', x: panel.x + pw + 8, y: mapTop + 8, w: Math.max(150, Math.min(300, goal.x - (panel.x + pw + 16))), h: 48 };
+    } else {
+      panel = { x: (v.w - pw) / 2, y: v.w >= 900 ? 8 : mapTop || row2Y, w: pw, h: 64 * pu };
+      nameBtn = { id: 'name', icon: 'pencil', x: panel.x, y: panel.y + panel.h + 8, w: pw, h: Math.max(48, 46 * pu) };
+    }
+  }
 
   let journal: Layout['journal'] = null;
   if (v.journal) {
@@ -278,18 +306,27 @@ export function layout(s: State, v: View): Layout {
     const box = { x: (v.w - bw) / 2, y: (v.h - bh) / 2, w: bw, h: bh };
     const pad = 12, head = 68;
     const all = (Object.keys(SPECIES) as SpeciesId[]).sort((p, q) => SPECIES[p].unlock - SPECIES[q].unlock);
-    const cols = Math.ceil(Math.sqrt(all.length * 2)), rows = Math.ceil(all.length / cols);
-    const cw = (bw - pad * (cols + 1)) / cols, ch = (bh - head - pad * (rows + 1)) / rows;
+    // Cards never get narrower than 140 or shorter than 190, so facts stay readable.
+    const cols = Math.max(1, Math.min(6, Math.floor((bw - pad) / (140 + pad))));
+    const rowsFor = (foot: number) => Math.max(1, Math.floor((bh - head - foot - pad) / (190 + pad)));
+    const foot = cols * rowsFor(0) >= all.length ? 0 : 62;
+    const rows = Math.min(rowsFor(foot), Math.ceil(all.length / cols));
+    const per = cols * rows, pages = Math.ceil(all.length / per);
+    const page = Math.min(pages - 1, Math.max(0, v.page));
+    const cw = (bw - pad * (cols + 1)) / cols, ch = (bh - head - foot - pad * (rows + 1)) / rows;
+    const fy = box.y + bh - foot + 2;
     journal = {
-      box,
+      box, page, pages,
       close: { id: 'close', icon: '❌', x: box.x + bw - 62, y: box.y + 8, w: 54, h: 54 },
       reset: { id: 'reset', icon: '🔄', x: box.x + 10, y: box.y + 8, w: 54, h: 54 },
-      cards: all.map((id, i) => ({
+      prev: foot ? { id: 'prev', icon: 'prev', x: box.x + bw / 2 - 110, y: fy, w: 54, h: 50 } : null,
+      next: foot ? { id: 'next', icon: 'next', x: box.x + bw / 2 + 56, y: fy, w: 54, h: 50 } : null,
+      cards: all.slice(page * per, page * per + per).map((id, i) => ({
         id, x: box.x + pad + (i % cols) * (cw + pad), y: box.y + head + pad + Math.floor(i / cols) * (ch + pad), w: cw, h: ch,
       })),
     };
   }
-  return { bar, tray, trayBox, barTop, star, book, sound, zoomIn, zoomOut, goal, skip, event, panel, nameBtn, journal };
+  return { bar, tray, trayBox, barTop, mapTop, star, book, sound, zoomIn, zoomOut, goal, skip, event, panel, nameBtn, journal };
 }
 
 // ------------------------------------------------------------------ draw
@@ -543,9 +580,19 @@ function drawJournal(ctx: CanvasRenderingContext2D, s: State, v: View, J: NonNul
   ctx.fillStyle = 'rgba(40,30,20,0.55)';
   ctx.fillRect(0, 0, v.w, v.h);
   card(ctx, J.box, '#f6e6c8', INK, 6);
-  sprite(ctx, 'book', J.box.x + J.box.w / 2 - 78, J.box.y + 36, 34);
-  label(ctx, 'Journal', J.box.x + J.box.w / 2 - 50, J.box.y + 37, 28);
-  label(ctx, `${s.journal.length}/${J.cards.length}`, J.box.x + J.box.w / 2 + 70, J.box.y + 38, 18);
+  const mid = J.box.x + J.box.w / 2, tight = J.box.w < 420;
+  if (!tight) sprite(ctx, 'book', mid - 78, J.box.y + 36, 34);
+  label(ctx, 'Journal', mid - (tight ? 62 : 50), J.box.y + 37, tight ? 24 : 28);
+  label(ctx, `${s.journal.length}/${Object.keys(SPECIES).length}`, mid + (tight ? 38 : 70), J.box.y + 38, 18);
+  if (J.prev && J.next) {
+    for (const [bt, live] of [[J.prev, J.page > 0], [J.next, J.page < J.pages - 1]] as [Btn, boolean][]) {
+      ctx.globalAlpha = live ? 1 : 0.35;
+      card(ctx, bt);
+      sprite(ctx, bt.icon, bt.x + bt.w / 2, bt.y + bt.h / 2, bt.w * 0.5);
+      ctx.globalAlpha = 1;
+    }
+    label(ctx, `${J.page + 1} / ${J.pages}`, mid, J.prev.y + J.prev.h / 2 + 1, 20, 'center');
+  }
   card(ctx, J.close);
   sprite(ctx, '❌', J.close.x + J.close.w / 2, J.close.y + J.close.h / 2, J.close.w * 0.5);
   card(ctx, J.reset, v.resetArmed > 0 ? '#ffb3ae' : '#fff9ea');

@@ -1235,3 +1235,9 @@ Object.assign(ART, {
     fill(g, 'rgba(255,255,255,0.45)', E(-22, 20, 14, 4), E(22, 22, 10, 3));
   },
 });
+
+// Journal page arrows.
+Object.assign(ART, {
+  next: (g: G) => shape(g, '#ff9f1c', [P(-16, -28, 22, 0, -16, 28)]),
+  prev: (g: G) => shape(g, '#ff9f1c', [P(16, -28, -22, 0, 16, 28)]),
+});

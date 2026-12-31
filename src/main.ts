@@ -40,7 +40,7 @@ let s: State = loadGame() ?? newState((Date.now() | 0) || 1);
 
 const v: View = {
   w: 0, h: 0, u: 1, tile: 64, camX: 0, camY: 0,
-  tool: 'hand', cat: null, selected: null, journal: false, drag: null, hand: null, resetArmed: 0,
+  tool: 'hand', cat: null, selected: null, journal: false, page: 0, drag: null, hand: null, resetArmed: 0,
   parts: [], shake: 0, ball: null,
 };
 
@@ -63,7 +63,7 @@ const clamp = (n: number, lo: number, hi: number): number => Math.min(hi, Math.m
 /** Zoom out as far as fitting the whole zoo on screen; zoom in to 1.75 times normal. */
 function zoomLimits(L: Layout): { min: number; max: number } {
   const b = bounds(s);
-  const fit = Math.min(v.w / (b.x1 - b.x0 + 3), L.barTop / (b.y1 - b.y0 + 3));
+  const fit = Math.min(v.w / (b.x1 - b.x0 + 3), (L.barTop - L.mapTop) / (b.y1 - b.y0 + 3));
   return { min: Math.min(base, Math.max(16, fit)), max: base * 1.75 };
 }
 
@@ -80,7 +80,8 @@ function zoomTo(tile: number, ax: number, ay: number): void {
 function clampCam(L: Layout): void {
   const b = bounds(s), t = v.tile;
   v.camX = Math.min(v.w / 2 - b.x0 * t, Math.max(v.w / 2 - (b.x1 + 1) * t, v.camX));
-  v.camY = Math.min(L.barTop / 2 - b.y0 * t, Math.max(L.barTop / 2 - (b.y1 + 1) * t, v.camY));
+  const midY = (L.mapTop + L.barTop) / 2;
+  v.camY = Math.min(midY - b.y0 * t, Math.max(midY - (b.y1 + 1) * t, v.camY));
 }
 
 /** Centers the zoo, or the gate when the zoo is larger than the screen. */
@@ -88,7 +89,8 @@ function center(): void {
   const L = layout(s, v), b = bounds(s), t = v.tile;
   const areaW = (b.x1 - b.x0 + 1) * t, areaH = (b.y1 - b.y0 + 1) * t;
   v.camX = areaW <= v.w ? (v.w - areaW) / 2 - b.x0 * t : v.w / 2 - (GATE.x + 0.5) * t;
-  v.camY = areaH <= L.barTop ? (L.barTop - areaH) / 2 - b.y0 * t : L.barTop - 4 - (b.y1 + 1) * t;
+  const room = L.barTop - L.mapTop; // the strip between the top controls and the build bar
+  v.camY = areaH <= room ? L.mapTop + (room - areaH) / 2 - b.y0 * t : L.barTop - 4 - (b.y1 + 1) * t;
   clampCam(L);
 }
 
@@ -98,6 +100,10 @@ function resize(): void {
   v.h = window.innerHeight;
   canvas.width = Math.round(v.w * dpr);
   canvas.height = Math.round(v.h * dpr);
+  // Size the canvas to the visible window, not 100vh, which on a phone can
+  // hide the build bar behind the browser's own toolbar.
+  canvas.style.width = v.w + 'px';
+  canvas.style.height = v.h + 'px';
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
   setDpr(dpr);
   v.u = Math.min(1.6, Math.max(0.6, Math.min(v.w / 1024, v.h / 768)));
@@ -163,6 +169,8 @@ function uiHit(L: Layout, x: number, y: number): string | null {
   if (L.journal) {
     if (inside(L.journal.close, x, y)) return 'close';
     if (inside(L.journal.reset, x, y)) return 'reset';
+    if (inside(L.journal.prev, x, y)) return 'prev';
+    if (inside(L.journal.next, x, y)) return 'next';
     return inside(L.journal.box, x, y) ? 'journal' : 'close'; // a tap outside closes it
   }
   if (inside(L.nameBtn, x, y) && s.habitats.some(h => h.id === v.selected)) return 'name';
@@ -272,8 +280,13 @@ function uiTap(L: Layout, id: string): void {
   } else if (id === 'zoomIn' || id === 'zoomOut') {
     zoomTo(v.tile * (id === 'zoomIn' ? 1.3 : 1 / 1.3), v.w / 2, L.barTop / 2);
     return;
+  } else if (id === 'prev' || id === 'next') {
+    const pages = L.journal ? L.journal.pages : 1;
+    v.page = clamp(v.page + (id === 'next' ? 1 : -1), 0, pages - 1);
+    return;
   } else if (id === 'book') {
     v.journal = true;
+    v.page = 0;
   } else if (id === 'sound') {
     s.muted = !s.muted;
     sfx('tap');
@@ -614,6 +627,8 @@ document.addEventListener('visibilitychange', () => {
 });
 window.addEventListener('pagehide', saveGame);
 window.addEventListener('resize', resize);
+window.addEventListener('orientationchange', () => setTimeout(resize, 200));
+window.visualViewport?.addEventListener('resize', resize);
 setInterval(saveGame, 10000);
 
 // A small handle for smoke tests.

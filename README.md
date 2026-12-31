@@ -30,6 +30,7 @@ This build covers milestones 1 to 8 of the build prompt, except offline support.
 - Habitat names: tap a habitat, tap its name tag, then type a name (up to 14 letters) or roll the dice for a random one. The name shows on a sign on the fence.
 - A zookeeper arrives once the zoo has three habitats and scoops poop on her own. She stays even if the zoo later drops below three.
 - Zoom: pinch with two fingers, scroll with a mouse or trackpad, or use the plus and minus buttons. Zoom keeps the spot under the fingers in place. It goes out until the whole zoo fits and in to 1.75 times normal, and zooms out to show new land when a plot unlocks.
+- Phone layouts. Upright, the build bar wraps onto two rows of large buttons and the small buttons get their own row. On its side, the small buttons sit beside the star count and the habitat panel shares a row with its name tag. The journal shows as many readable cards as fit and pages through the rest.
 - Six decorations. One within two tiles of a habitat doubles the stars from its wows.
 - Three needs per animal, hearts, food bowls, poop, sickness, death, and the Vet.
 - Paths, and visitors with wow / thirsty / lost bubbles.
@@ -64,5 +65,6 @@ This build covers milestones 1 to 8 of the build prompt, except offline support.
 
 ## Not verified
 
+- Real phones. The phone layouts were checked in a headless browser at 390 x 844, 844 x 390, and 360 x 640, not on a device.
 - Frame rate on a real 2017 Chromebook or 2018 iPad. A headless desktop browser holds 60 frames per second with a full zoo.
 - How the sound effects sound. They were written but not listened to.
