@@ -34,10 +34,14 @@ export const T = {
   maxAge: 120,
   bubbleSecs: 3,
   wowHearts: 2, // hearts an animal needs to earn a wow
+  wowStars: 2, // stars for a wow
+  decorBonus: 1, // extra stars when a decoration is near the habitat
+  wowsMax: 3, // habitats one visitor can be wowed by in a visit
+  wowsAfterDrink: 1, // extra wows a drink buys
 
   spawnBase: 20, // seconds between visitors with zero hearts in the zoo
-  spawnPerHeart: 1.5, // seconds faster per heart
-  spawnMin: 3,
+  spawnPerHeart: 0.4, // seconds faster per heart
+  spawnMin: 2.5,
   maxDrawn: 40, // visitors beyond this are only counted
   extraStay: 45,
 
@@ -49,9 +53,13 @@ export const T = {
 
   stopsMax: 2, // treats and activities one visitor enjoys per visit
 
-  keeperAt: 3, // habitats built before the zookeeper arrives to scoop poop
-  keeperSpeed: 2.5,
-  keeperScoop: 0.8, // seconds to scoop one poop
+  keeperAt: 3, // one poop-scooping zookeeper arrives for every this many habitats
+  keeperMax: 4,
+  feederAt: 6, // one bowl-filling zookeeper arrives for every this many habitats
+  feederMax: 3,
+  feedBelow: 25, // a feeder tops up a bowl with fewer seconds than this left
+  keeperSpeed: 3,
+  keeperScoop: 0.8, // seconds to scoop one poop or fill one bowl
 
   smashHits: 3, // hits to knock down a habitat
   smashReset: 4, // seconds before a cracked habitat mends
@@ -62,19 +70,29 @@ export const T = {
   eventJitter: 100,
   monkeySecs: 40,
   monkeySpeed: 2.5,
-  monkeyStars: 2,
+  monkeyStars: 10, // at least this many for catching the monkey
+  monkeyShare: 0.03, // or this share of the player's stars, if that is more
   rainSecs: 30,
   tripSecs: 60,
   tripRate: 0.5, // spawn interval multiplier during a school trip
 };
 
+/*
+ * UNLOCK PRICES. Every `unlock` and `stars` number in this file was fitted with
+ * `npx vite-node scripts/pacing.ts tune 30`, so that a young player who builds
+ * everything opens something new about once a minute and reaches the last
+ * unlock at about 30 minutes. Change the rules that earn stars, or add content,
+ * and the prices need fitting again. Foods, toys, and biomes have no price of
+ * their own: deriveUnlocks() opens each with the first animal that needs it.
+ */
+
 /** The zoo grows as lifetime stars pass each number. Bounds are inclusive tiles. */
 export const PLOTS = [
   { stars: 0, ...T.start },
-  { stars: 10, x0: 5, y0: 20, x1: 24, y1: 29 },
-  { stars: 25, x0: 5, y0: 14, x1: 24, y1: 29 },
-  { stars: 45, x0: 0, y0: 8, x1: 29, y1: 29 },
-  { stars: 70, x0: 0, y0: 0, x1: 29, y1: 29 },
+  { stars: 110, x0: 5, y0: 20, x1: 24, y1: 29 },
+  { stars: 1500, x0: 5, y0: 14, x1: 24, y1: 29 },
+  { stars: 4600, x0: 0, y0: 8, x1: 29, y1: 29 },
+  { stars: 7900, x0: 0, y0: 0, x1: 29, y1: 29 },
 ];
 
 /** Names the dice button offers, so a habitat can be named without typing. */
@@ -87,11 +105,12 @@ export const NAMES = [
 /** The entrance gate. It counts as a path tile and cannot be built on. */
 export const GATE = { x: 14, y: 29 };
 
+// The unlock numbers of biomes, foods, and toys are filled in by deriveUnlocks() below.
 export const BIOMES: Record<Biome, { color: string; unlock: number }> = {
   grass: { color: '#6fc24f', unlock: 0 },
-  sand: { color: '#ecd28a', unlock: 10 },
-  ice: { color: '#d9f1ff', unlock: 25 },
-  water: { color: '#6ec3f0', unlock: 45 },
+  sand: { color: '#ecd28a', unlock: 0 },
+  ice: { color: '#d9f1ff', unlock: 0 },
+  water: { color: '#6ec3f0', unlock: 0 },
 };
 
 export type FoodId = 'hay' | 'leaves' | 'meat' | 'bugs' | 'fish' | 'fruit' | 'shrimp' | 'bamboo' | 'egg';
@@ -104,24 +123,24 @@ export type SpeciesId = 'zebra' | 'giraffe' | 'lion' | 'meerkat' | 'camel' | 'pe
 export const FOODS: Record<FoodId, { icon: string; unlock: number }> = {
   hay: { icon: '🌾', unlock: 0 },
   leaves: { icon: '🌿', unlock: 0 },
-  meat: { icon: '🍖', unlock: 5 },
-  bugs: { icon: '🐞', unlock: 10 },
-  fish: { icon: '🐟', unlock: 25 },
-  fruit: { icon: '🍌', unlock: 12 },
-  shrimp: { icon: '🦐', unlock: 55 },
-  bamboo: { icon: 'bamboo', unlock: 80 },
-  egg: { icon: '🥚', unlock: 30 },
+  meat: { icon: '🍖', unlock: 0 },
+  bugs: { icon: '🐞', unlock: 0 },
+  fish: { icon: '🐟', unlock: 0 },
+  fruit: { icon: '🍌', unlock: 0 },
+  shrimp: { icon: '🦐', unlock: 0 },
+  bamboo: { icon: 'bamboo', unlock: 0 },
+  egg: { icon: '🥚', unlock: 0 },
 };
 
 export const ITEMS: Record<ItemId, { icon: string; unlock: number }> = {
   tree: { icon: '🌳', unlock: 0 },
-  rock: { icon: '⛰️', unlock: 5 },
-  tunnel: { icon: 'tunnel', unlock: 10 },
-  ball: { icon: 'ball', unlock: 35 },
-  slide: { icon: 'slide', unlock: 45 },
-  swing: { icon: 'swing', unlock: 12 },
-  pool: { icon: 'pool', unlock: 20 },
-  log: { icon: 'log', unlock: 30 },
+  rock: { icon: '⛰️', unlock: 0 },
+  tunnel: { icon: 'tunnel', unlock: 0 },
+  ball: { icon: 'ball', unlock: 0 },
+  slide: { icon: 'slide', unlock: 0 },
+  swing: { icon: 'swing', unlock: 0 },
+  pool: { icon: 'pool', unlock: 0 },
+  log: { icon: 'log', unlock: 0 },
 };
 
 export type ShopId = 'drink' | 'icecream' | 'snack' | 'gift' | 'playground' | 'facepaint' | 'carousel' | 'bouncy';
@@ -132,23 +151,23 @@ export type ShopId = 'drink' | 'icecream' | 'snack' | 'gift' | 'playground' | 'f
  */
 export const SHOPS: Record<ShopId, { icon: string; unlock: number; need: 'drink' | 'treat' | 'fun'; bubble: string; secs: number }> = {
   drink: { icon: 'stand', unlock: 0, need: 'drink', bubble: '🥤', secs: 3 },
-  icecream: { icon: 'icecream', unlock: 6, need: 'treat', bubble: 'cone', secs: 3 },
-  playground: { icon: 'playground', unlock: 9, need: 'fun', bubble: 'yay', secs: 5 },
-  snack: { icon: 'snack', unlock: 14, need: 'treat', bubble: 'popcorn', secs: 3 },
-  facepaint: { icon: 'facepaint', unlock: 18, need: 'fun', bubble: 'yay', secs: 4 },
-  gift: { icon: 'gift', unlock: 22, need: 'treat', bubble: 'balloon', secs: 3 },
-  carousel: { icon: 'carousel', unlock: 28, need: 'fun', bubble: 'yay', secs: 6 },
-  bouncy: { icon: 'bouncy', unlock: 40, need: 'fun', bubble: 'yay', secs: 6 },
+  icecream: { icon: 'icecream', unlock: 16, need: 'treat', bubble: 'cone', secs: 3 },
+  playground: { icon: 'playground', unlock: 50, need: 'fun', bubble: 'yay', secs: 5 },
+  snack: { icon: 'snack', unlock: 400, need: 'treat', bubble: 'popcorn', secs: 3 },
+  facepaint: { icon: 'facepaint', unlock: 1200, need: 'fun', bubble: 'yay', secs: 4 },
+  gift: { icon: 'gift', unlock: 2100, need: 'treat', bubble: 'balloon', secs: 3 },
+  carousel: { icon: 'carousel', unlock: 2800, need: 'fun', bubble: 'yay', secs: 6 },
+  bouncy: { icon: 'bouncy', unlock: 4300, need: 'fun', bubble: 'yay', secs: 6 },
 };
 
-/** Decorations sit on one tile. One near a habitat doubles the stars from its wows. */
+/** Decorations sit on one tile. One near a habitat adds a star to each of its wows. */
 export const DECOR: Record<DecorId, { icon: string; unlock: number }> = {
   bench: { icon: 'bench', unlock: 0 },
   flowers: { icon: 'flowers', unlock: 0 },
-  pine: { icon: 'pine', unlock: 3 },
-  lamp: { icon: 'lamp', unlock: 8 },
-  flag: { icon: 'flag', unlock: 15 },
-  fountain: { icon: 'fountain', unlock: 30 },
+  pine: { icon: 'pine', unlock: 1 },
+  lamp: { icon: 'lamp', unlock: 30 },
+  flag: { icon: 'flag', unlock: 750 },
+  fountain: { icon: 'fountain', unlock: 3400 },
 };
 
 export interface SpeciesDef {
@@ -165,22 +184,22 @@ export interface SpeciesDef {
 export const SPECIES: Record<SpeciesId, SpeciesDef> = {
   zebra: { name: 'Zebra', icon: '🦓', biome: 'grass', food: 'hay', friend: 'buddy', unlock: 0 },
   giraffe: { name: 'Giraffe', icon: '🦒', biome: 'grass', food: 'leaves', friend: 'tree', unlock: 0 },
-  lion: { name: 'Lion', icon: '🦁', biome: 'grass', food: 'meat', friend: 'rock', unlock: 5 },
-  meerkat: { name: 'Meerkat', icon: 'meerkat', biome: 'sand', food: 'bugs', friend: 'tunnel', unlock: 10 },
-  camel: { name: 'Camel', icon: '🐫', biome: 'sand', food: 'hay', friend: 'buddy', unlock: 15 },
-  penguin: { name: 'Penguin', icon: '🐧', biome: 'ice', food: 'fish', friend: 'buddy', unlock: 25 },
-  polarbear: { name: 'Polar bear', icon: '🐻‍❄️', biome: 'ice', food: 'fish', friend: 'ball', unlock: 35 },
-  otter: { name: 'Otter', icon: '🦦', biome: 'water', food: 'fish', friend: 'slide', unlock: 45 },
-  monkey: { name: 'Monkey', icon: '🐒', biome: 'grass', food: 'fruit', friend: 'swing', unlock: 12 },
-  elephant: { name: 'Elephant', icon: '🐘', biome: 'grass', food: 'hay', friend: 'pool', unlock: 20 },
-  flamingo: { name: 'Flamingo', icon: '🦩', biome: 'water', food: 'shrimp', friend: 'buddy', unlock: 55 },
-  crocodile: { name: 'Crocodile', icon: '🐊', biome: 'water', food: 'meat', friend: 'rock', unlock: 65 },
-  panda: { name: 'Panda', icon: '🐼', biome: 'grass', food: 'bamboo', friend: 'ball', unlock: 80 },
+  lion: { name: 'Lion', icon: '🦁', biome: 'grass', food: 'meat', friend: 'rock', unlock: 4 },
+  meerkat: { name: 'Meerkat', icon: 'meerkat', biome: 'sand', food: 'bugs', friend: 'tunnel', unlock: 180 },
+  camel: { name: 'Camel', icon: '🐫', biome: 'sand', food: 'hay', friend: 'buddy', unlock: 500 },
+  penguin: { name: 'Penguin', icon: '🐧', biome: 'ice', food: 'fish', friend: 'buddy', unlock: 2400 },
+  polarbear: { name: 'Polar bear', icon: '🐻‍❄️', biome: 'ice', food: 'fish', friend: 'ball', unlock: 3900 },
+  otter: { name: 'Otter', icon: '🦦', biome: 'water', food: 'fish', friend: 'slide', unlock: 5000 },
+  monkey: { name: 'Monkey', icon: '🐒', biome: 'grass', food: 'fruit', friend: 'swing', unlock: 250 },
+  elephant: { name: 'Elephant', icon: '🐘', biome: 'grass', food: 'hay', friend: 'pool', unlock: 1800 },
+  flamingo: { name: 'Flamingo', icon: '🦩', biome: 'water', food: 'shrimp', friend: 'buddy', unlock: 5800 },
+  crocodile: { name: 'Crocodile', icon: '🐊', biome: 'water', food: 'meat', friend: 'rock', unlock: 6900 },
+  panda: { name: 'Panda', icon: '🐼', biome: 'grass', food: 'bamboo', friend: 'ball', unlock: 8200 },
   // Reptiles. The crocodile above is one too.
-  tortoise: { name: 'Tortoise', icon: '🐢', biome: 'sand', food: 'leaves', friend: 'buddy', unlock: 13 },
-  chameleon: { name: 'Chameleon', icon: '🦎', biome: 'grass', food: 'bugs', friend: 'tree', unlock: 18 },
-  snake: { name: 'Snake', icon: '🐍', biome: 'sand', food: 'egg', friend: 'log', unlock: 30 },
-  komodo: { name: 'Komodo dragon', icon: 'komodo', biome: 'sand', food: 'meat', friend: 'pool', unlock: 60 },
+  tortoise: { name: 'Tortoise', icon: '🐢', biome: 'sand', food: 'leaves', friend: 'buddy', unlock: 300 },
+  chameleon: { name: 'Chameleon', icon: '🦎', biome: 'grass', food: 'bugs', friend: 'tree', unlock: 1000 },
+  snake: { name: 'Snake', icon: '🐍', biome: 'sand', food: 'egg', friend: 'log', unlock: 3100 },
+  komodo: { name: 'Komodo dragon', icon: 'komodo', biome: 'sand', food: 'meat', friend: 'pool', unlock: 6600 },
 };
 
 export type Goal =
@@ -216,3 +235,28 @@ export const GOALS: Goal[] = [
   { id: 'shops3', kind: 'stand', n: 3, stars: 3 },
   { id: 'shops6', kind: 'stand', n: 6, stars: 4 },
 ];
+
+/**
+ * Fills in the unlock numbers that follow from the species list, so the game
+ * never offers an animal whose habitat, food, or toy is still locked:
+ * a food, toy, or biome unlocks with the first animal that needs it.
+ * Goal cards for an animal pay a share of that animal's unlock price.
+ * Call again after changing any species unlock.
+ */
+export function deriveUnlocks(): void {
+  const first = <K extends string>(rec: Record<K, { unlock: number }>, uses: (sp: SpeciesDef) => K | null): void => {
+    for (const k of Object.keys(rec) as K[]) {
+      const users = Object.values(SPECIES).filter(sp => uses(sp) === k);
+      rec[k].unlock = users.length ? Math.min(...users.map(sp => sp.unlock)) : 0;
+    }
+  };
+  first(FOODS, sp => sp.food);
+  first(ITEMS, sp => (sp.friend === 'buddy' ? null : sp.friend));
+  first(BIOMES, sp => sp.biome);
+  for (const g of GOALS) {
+    if (g.kind === 'hearts') g.stars = Math.max(2, Math.round(SPECIES[g.species].unlock * 0.08));
+    else if (g.kind === 'wows') g.stars = g.n;
+    else g.stars = 5 * Math.ceil(g.n / 3);
+  }
+}
+deriveUnlocks();

@@ -45,6 +45,7 @@ export interface Visitor {
   drank: boolean;
   stops: ShopId[]; // treats and activities already enjoyed
   fresh: boolean; // has seen a habitat since the last stop
+  wows: number; // habitats that have wowed this visitor
   bubble: string | null;
   bubbleT: number;
 }
@@ -57,14 +58,15 @@ export interface Vet {
   left: number;
 }
 
-/** The zookeeper who scoops poop once the zoo is big enough. */
+/** A zookeeper. Scoopers clear poop; feeders top up bowls. They arrive as the zoo grows. */
 export interface Keeper {
+  role: 'scoop' | 'feed';
   x: number;
   y: number;
   habId: number; // habitat she is heading to, or 0
-  px: number; // the poop she is after, as an offset inside that habitat
+  px: number; // the spot she is after, as an offset inside that habitat
   py: number;
-  wait: number; // seconds left on the current scoop
+  wait: number; // seconds left on the current job
 }
 
 export interface State {
@@ -82,7 +84,7 @@ export interface State {
   visitors: Visitor[];
   extras: number[]; // seconds left for visitors that are counted, not drawn
   vets: Vet[];
-  keeper: Keeper | null; // null until T.keeperAt habitats have been built
+  staff: Keeper[]; // zookeepers; empty until the zoo is big enough
   spawnT: number;
   fx: { x: number; y: number; icon: string; t: number }[];
   guideDone: boolean;
@@ -111,7 +113,7 @@ export function newState(seed = 1): State {
     seed, nextId: 1, time: 0, stars: 0, wows: 0, goal: 0, goalBase: 0,
     habitats: [], paths: {}, stands: [], decor: [], visitors: [], extras: [], vets: [],
     spawnT: 5, fx: [], guideDone: false,
-    keeper: null, journal: [], event: null, eventT: T.firstEvent, events: [], seenStars: 0, muted: false,
+    staff: [], journal: [], event: null, eventT: T.firstEvent, events: [], seenStars: 0, muted: false,
   };
 }
 
@@ -141,6 +143,20 @@ export function bounds(s: State): { x0: number; y0: number; x1: number; y1: numb
   let b = PLOTS[0];
   for (const p of PLOTS) if (s.stars >= p.stars) b = p;
   return b;
+}
+
+/** The next thing the player is working toward: its picture, its price, and the price before it. */
+export function nextUnlock(s: State): { icon: string; at: number; from: number } | null {
+  const all: { icon: string; at: number }[] = [
+    ...Object.values(SPECIES).map(o => ({ icon: o.icon, at: o.unlock })),
+    ...Object.values(SHOPS).map(o => ({ icon: o.icon, at: o.unlock })),
+    ...Object.values(DECOR).map(o => ({ icon: o.icon, at: o.unlock })),
+    ...PLOTS.map(p => ({ icon: 'land', at: p.stars })),
+  ].sort((a, b) => a.at - b.at);
+  const next = all.find(o => o.at > s.stars);
+  if (!next) return null;
+  const earlier = all.filter(o => o.at <= s.stars);
+  return { ...next, from: earlier.length ? earlier[earlier.length - 1].at : 0 };
 }
 
 export const isBaby = (s: State, a: Animal): boolean => a.born != null && s.time - a.born < T.babyGrow;
@@ -407,7 +423,7 @@ export function placeDecor(s: State, x: number, y: number, kind: DecorId): boole
 export function catchMonkey(s: State, x: number, y: number): boolean {
   const e = s.event;
   if (!e || e.kind !== 'monkey' || Math.hypot(e.x - x, e.y - y) > 0.9) return false;
-  s.stars += T.monkeyStars;
+  s.stars += Math.max(T.monkeyStars, Math.round(s.stars * T.monkeyShare));
   addFx(s, e.x, e.y - 0.5, '⭐');
   emit(s, 'catch');
   s.event = null;
@@ -551,15 +567,16 @@ function arrive(s: State, v: Visitor): void {
     const h = s.habitats.find(h => h.id === v.target);
     if (h && !v.seen.includes(h.id)) {
       v.seen.push(h.id);
-      if (wowWorthy(h)) {
+      // One visitor can only be wowed so many times; a drink buys one more.
+      if (wowWorthy(h) && v.wows < T.wowsMax + (v.drank ? T.wowsAfterDrink : 0)) {
+        v.wows++;
         setBubble(v, '🤩');
         s.wows++;
         star(s, v, 'wow');
-        if (boosted(s, h)) {
-          // A decoration nearby makes the wow worth a second star.
-          s.stars++;
-          addFx(s, v.x + 0.45, v.y - 0.5, '⭐');
-        }
+        // A wow is worth T.wowStars, plus a bonus when a decoration is nearby.
+        const more = T.wowStars - 1 + (boosted(s, h) ? T.decorBonus : 0);
+        s.stars += more;
+        for (let i = 1; i <= more; i++) addFx(s, v.x + 0.4 * i, v.y - 0.8 + 0.15 * i, '⭐');
       }
     }
   }
@@ -572,7 +589,7 @@ function spawn(s: State): void {
   }
   const v: Visitor = {
     id: s.nextId++, x: GATE.x, y: GATE.y, route: [], mode: 'walk', goal: 'hab', target: 0,
-    wait: 0, age: 0, seen: [], drank: false, stops: [], fresh: false, bubble: null, bubbleT: 0,
+    wait: 0, age: 0, seen: [], drank: false, stops: [], fresh: false, wows: 0, bubble: null, bubbleT: 0,
   };
   s.visitors.push(v);
   if (!reachableHabitats(s).length) {
@@ -648,43 +665,62 @@ function stepVets(s: State, dt: number): void {
   }
 }
 
-function stepKeeper(s: State, dt: number): void {
-  // She arrives the first time the zoo has enough habitats, and then stays.
-  if (!s.keeper) {
-    if (s.habitats.length < T.keeperAt) return;
-    s.keeper = { x: GATE.x, y: GATE.y, habId: 0, px: 0, py: 0, wait: 0 };
-    addFx(s, GATE.x, GATE.y - 1, '🎉');
-    emit(s, 'unlock');
-  }
-  const k = s.keeper;
-  let h = s.habitats.find(h => h.id === k.habId);
-  if (!h || !h.poops.some(p => p.x === k.px && p.y === k.py)) {
-    // Head for the messiest habitat.
-    h = undefined;
-    for (const c of s.habitats) if (c.poops.length && (!h || c.poops.length > h.poops.length)) h = c;
-    k.wait = 0;
-    if (!h) {
-      k.habId = 0;
-      return;
+/** True while the habitat has a job for this kind of keeper. */
+function needsKeeper(h: Habitat, role: Keeper['role']): boolean {
+  if (role === 'scoop') return h.poops.length > 0;
+  return !!h.food && h.bowl < T.feedBelow && h.animals.some(a => a.status !== 'dead');
+}
+
+function stepStaff(s: State, dt: number): void {
+  // Keepers arrive as the zoo grows, and stay even if it later shrinks.
+  const want = {
+    scoop: Math.min(T.keeperMax, Math.floor(s.habitats.length / T.keeperAt)),
+    feed: Math.min(T.feederMax, Math.floor(s.habitats.length / T.feederAt)),
+  };
+  for (const role of ['scoop', 'feed'] as const) {
+    if (s.staff.filter(k => k.role === role).length < want[role]) {
+      s.staff.push({ role, x: GATE.x, y: GATE.y, habId: 0, px: 0, py: 0, wait: 0 });
+      addFx(s, GATE.x, GATE.y - 1, '🎉');
+      emit(s, 'unlock');
     }
-    k.habId = h.id;
-    k.px = h.poops[0].x;
-    k.py = h.poops[0].y;
   }
-  const tx = h.x + k.px, ty = h.y + k.py;
-  const dx = tx - k.x, dy = ty - k.y, d = Math.hypot(dx, dy);
-  if (d > 0.05) {
-    const m = Math.min(d, T.keeperSpeed * dt);
-    k.x += (dx / d) * m;
-    k.y += (dy / d) * m;
-    k.wait = T.keeperScoop;
-    return;
+
+  for (const k of s.staff) {
+    let h = s.habitats.find(h => h.id === k.habId);
+    const stillThere = h && needsKeeper(h, k.role) && (k.role === 'feed' || h.poops.some(p => p.x === k.px && p.y === k.py));
+    if (!h || !stillThere) {
+      // Pick the habitat that needs her most and that no colleague is already heading to.
+      const taken = new Set(s.staff.filter(o => o !== k && o.role === k.role).map(o => o.habId));
+      h = undefined;
+      for (const c of s.habitats) {
+        if (taken.has(c.id) || !needsKeeper(c, k.role)) continue;
+        const worse = !h || (k.role === 'scoop' ? c.poops.length > h.poops.length : c.bowl < h.bowl);
+        if (worse) h = c;
+      }
+      k.wait = 0;
+      if (!h) {
+        k.habId = 0;
+        continue;
+      }
+      k.habId = h.id;
+      k.px = k.role === 'scoop' ? h.poops[0].x : 0; // the bowl sits at offset (0, 3)
+      k.py = k.role === 'scoop' ? h.poops[0].y : 3;
+    }
+    const tx = h.x + k.px, ty = h.y + k.py;
+    const dx = tx - k.x, dy = ty - k.y, d = Math.hypot(dx, dy);
+    if (d > 0.05) {
+      const m = Math.min(d, T.keeperSpeed * dt);
+      k.x += (dx / d) * m;
+      k.y += (dy / d) * m;
+      k.wait = T.keeperScoop;
+      continue;
+    }
+    if ((k.wait -= dt) > 0) continue;
+    if (k.role === 'scoop') scoop(s, h.id, k.px, k.py);
+    else refill(s, h.id);
+    addFx(s, tx, ty, k.role === 'scoop' ? '✨' : '💕');
+    k.habId = 0;
   }
-  if ((k.wait -= dt) > 0) return;
-  scoop(s, h.id, k.px, k.py);
-  addFx(s, tx, ty, '✨');
-  emit(s, 'scoop');
-  k.habId = 0;
 }
 
 function checkGoal(s: State): void {
@@ -699,7 +735,8 @@ function checkGoal(s: State): void {
 }
 
 /** Star counts at which something new unlocks. */
-const THRESHOLDS = [...Object.values(SPECIES).map(sp => sp.unlock), ...PLOTS.map(p => p.stars)].filter(n => n > 0);
+const THRESHOLDS = [...Object.values(SPECIES), ...Object.values(SHOPS), ...Object.values(DECOR)].map(o => o.unlock)
+  .concat(PLOTS.map(p => p.stars)).filter(n => n > 0);
 
 function startEvent(s: State): void {
   const kinds: ZooEvent['kind'][] = ['monkey', 'trip'];
@@ -799,7 +836,7 @@ export function step(s: State): void {
   }
 
   stepVets(s, dt);
-  stepKeeper(s, dt);
+  stepStaff(s, dt);
 
   s.spawnT -= dt;
   if (s.spawnT <= 0) {
@@ -814,7 +851,7 @@ export function step(s: State): void {
     if ((s.extras[i] -= dt) > 0) continue;
     s.extras.splice(i, 1);
     if (reachableHabitats(s).some(wowWorthy)) {
-      s.stars++;
+      s.stars += T.wowStars;
       s.wows++;
     }
   }
@@ -854,7 +891,11 @@ export function importSave(raw: string): State | null {
     // had no journal, events, or sound setting; version 2 had no decorations).
     const s: State = { ...newState(st.seed), ...st };
     for (const st of s.stands) st.kind = st.kind ?? 'drink'; // every stand was a drink stand once
+    const old = st as State & { keeper?: Omit<Keeper, 'role'> | null };
+    if (old.keeper) s.staff = [{ role: 'scoop', ...old.keeper }]; // the single zookeeper of earlier saves
+    delete (s as State & { keeper?: unknown }).keeper;
     for (const p of s.visitors) {
+      p.wows = p.wows ?? 0;
       p.stops = p.stops ?? [];
       p.fresh = p.fresh ?? false;
       if ((p.goal as string) === 'stand') p.goal = 'shop';

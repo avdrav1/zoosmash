@@ -2,7 +2,7 @@
 
 import { T, GATE, BIOMES, SPECIES, FOODS, ITEMS, GOALS, DECOR, SHOPS } from './data';
 import type { FoodId, ItemId, SpeciesId, DecorId, ShopId } from './data';
-import { hearts, needs, goalProgress, walkable, habitatAt, standAt, decorAt, boosted, bounds, isBaby } from './sim';
+import { hearts, needs, goalProgress, walkable, habitatAt, standAt, decorAt, boosted, bounds, isBaby, nextUnlock } from './sim';
 import type { State, Habitat } from './sim';
 import { ART, INK } from './art';
 import { FACTS } from './facts';
@@ -155,6 +155,10 @@ function card(ctx: CanvasRenderingContext2D, b: Box, fill = '#fff9ea', stroke = 
   ctx.stroke();
 }
 
+/** Star counts for tight spots: 950, 1.2k, 15k. */
+export const short = (n: number): string =>
+  n < 1000 ? String(n) : (n < 10000 && n % 1000 ? (n / 1000).toFixed(1) : String(Math.round(n / 1000))) + 'k';
+
 function setFont(ctx: CanvasRenderingContext2D, size: number, weight = 800): void {
   ctx.font = `${weight} ${Math.round(size)}px ui-rounded,"Arial Rounded MT Bold",system-ui,sans-serif`;
 }
@@ -260,9 +264,11 @@ export function layout(s: State, v: View): Layout {
   }
 
   const b48 = Math.max(48, 48 * u);
-  const short = v.h < 560; // a phone on its side
+  const flat = v.h < 560; // a phone on its side
   const narrow = v.w < 600; // a phone held upright
-  const star: Btn = { id: 'star', icon: '⭐', x: 8, y: 8, w: narrow ? 96 : Math.max(104, 104 * u), h: b48 };
+  // The star card grows with the number of digits.
+  const digits = Math.max(0, String(s.stars).length - 2) * 15;
+  const star: Btn = { id: 'star', icon: '⭐', x: 8, y: 8, w: (narrow ? 96 : Math.max(104, 104 * u)) + (digits > 15 ? digits - 15 : 0) + (nextUnlock(s) ? 34 : 0), h: b48 };
   const gw = narrow ? Math.min(190, v.w - star.w - 24) : Math.max(190, 190 * u);
   const goal: Btn = { id: 'goal', icon: '', x: v.w - gw - 8, y: 8, w: gw, h: b48 + 12 };
   const skip: Btn | null = s.goal < GOALS.length
@@ -270,11 +276,11 @@ export function layout(s: State, v: View): Layout {
     : null;
   // Journal, sound, and zoom: a 2 x 2 block under the stars on a big screen,
   // one row beside the stars on a short screen, one row of their own on a narrow one.
-  const row2 = narrow && !short;
+  const row2 = narrow && !flat;
   const row2Y = goal.y + goal.h + 8;
   const [book, sound, zoomIn, zoomOut] = ['book', 'sound', 'zoomIn', 'zoomOut'].map((id, i): Btn => {
     const icon = id === 'sound' ? (s.muted ? 'mute' : 'sound') : id;
-    if (short) return { id, icon, x: star.x + star.w + 8 + i * (b48 + 8), y: 8, w: b48, h: b48 };
+    if (flat) return { id, icon, x: star.x + star.w + 8 + i * (b48 + 8), y: 8, w: b48, h: b48 };
     if (narrow) return { id, icon, x: 8 + i * (b48 + 8), y: row2Y, w: b48, h: b48 };
     return { id, icon, x: 8 + (i % 2) * (b48 + 8), y: star.y + star.h + 8 + Math.floor(i / 2) * (b48 + 8), w: b48, h: b48 };
   });
@@ -282,7 +288,7 @@ export function layout(s: State, v: View): Layout {
     : row2 ? { x: zoomOut.x + b48 + 8, y: row2Y, w: v.w - (zoomOut.x + b48 + 16), h: b48 }
       : { x: goal.x, y: goal.y + goal.h + 10, w: goal.w, h: 44 };
   // Where the map can show without sitting under the top controls.
-  const mapTop = row2 ? row2Y + b48 + 8 : short ? star.y + star.h + 8 : 0;
+  const mapTop = row2 ? row2Y + b48 + 8 : flat ? star.y + star.h + 8 : 0;
 
   // The habitat panel: top center on a wide screen, below the other controls
   // on an upright phone, and in one row with its name tag on a phone on its
@@ -291,7 +297,7 @@ export function layout(s: State, v: View): Layout {
   const pw = Math.min(330 * pu, v.w - 16);
   let panel: Box | null = null, nameBtn: Btn | null = null;
   if (v.selected != null && !v.journal) {
-    if (short) {
+    if (flat) {
       panel = { x: 8, y: mapTop, w: pw, h: 64 * pu };
       nameBtn = { id: 'name', icon: 'pencil', x: panel.x + pw + 8, y: mapTop + 8, w: Math.max(150, Math.min(300, goal.x - (panel.x + pw + 16))), h: 48 };
     } else {
@@ -568,9 +574,11 @@ function drawButton(ctx: CanvasRenderingContext2D, bt: Btn, on: boolean): void {
   const cx = box.x + box.w / 2, cy = box.y + box.h / 2;
   if (bt.lock) {
     sprite(ctx, bt.icon, cx, cy - bt.h * 0.12, bt.w * 0.55, 0.35);
-    sprite(ctx, '🔒', cx - bt.w * 0.26, cy + bt.h * 0.27, bt.w * 0.26);
-    label(ctx, String(bt.lock), cx + bt.w * 0.02, cy + bt.h * 0.29, bt.w * 0.24, 'center');
-    sprite(ctx, '⭐', cx + bt.w * 0.29, cy + bt.h * 0.27, bt.w * 0.24);
+    // Long prices get a smaller lock and star so the number stays clear.
+    const long = short(bt.lock).length >= 4;
+    sprite(ctx, '🔒', cx - bt.w * (long ? 0.36 : 0.26), cy + bt.h * 0.27, bt.w * (long ? 0.18 : 0.26));
+    label(ctx, short(bt.lock), cx, cy + bt.h * 0.29, bt.w * (long ? 0.2 : 0.24), 'center');
+    sprite(ctx, '⭐', cx + bt.w * (long ? 0.36 : 0.29), cy + bt.h * 0.27, bt.w * (long ? 0.18 : 0.24));
   } else {
     sprite(ctx, bt.icon, cx, cy, bt.w * 0.6);
   }
@@ -614,7 +622,7 @@ function drawJournal(ctx: CanvasRenderingContext2D, s: State, v: View, J: NonNul
       sprite(ctx, '❔', cx, c.y + c.h * 0.3, art * 0.5);
       if (s.stars < sp.unlock) {
         sprite(ctx, '🔒', cx - 24, c.y + c.h * 0.68, 26);
-        label(ctx, String(sp.unlock), cx + 2, c.y + c.h * 0.69, 20, 'center');
+        label(ctx, short(sp.unlock), cx + 2, c.y + c.h * 0.69, 20, 'center');
         sprite(ctx, '⭐', cx + 30, c.y + c.h * 0.68, 24);
       } else {
         for (let i = 0; i < 3; i++) sprite(ctx, '❤️', cx + (i - 1) * 26, c.y + c.h * 0.68, 22, 0.3);
@@ -742,14 +750,12 @@ export function draw(ctx: CanvasRenderingContext2D, s: State, v: View, L: Layout
     if (vt.animalId != null) sprite(ctx, '💊', px + t * 0.4, py - t * 0.4 - Math.abs(Math.sin(s.time * 5)) * t * 0.1, t * 0.34);
   }
 
-  // The zookeeper, with a sweep of the broom while she scoops.
-  if (s.keeper) {
-    const kp = s.keeper;
+  // Zookeepers: scoopers carry a broom, feeders a bucket.
+  for (const kp of s.staff) {
     const px = ox + (kp.x + 0.5) * t, py = oy + (kp.y + 0.5) * t;
-    const busy = kp.habId !== 0;
-    const bob = busy ? Math.abs(Math.sin(s.time * 8)) * t * 0.05 : 0;
+    const bob = kp.habId !== 0 ? Math.abs(Math.sin(s.time * 8 + kp.x)) * t * 0.05 : 0;
     shadow(ctx, px, py + t * 0.33, t * 0.2);
-    sprite(ctx, 'keeper', px, py - bob, t * 0.72);
+    sprite(ctx, kp.role === 'scoop' ? 'keeper' : 'feeder', px, py - bob, t * 0.72);
   }
 
   // The escaped monkey.
@@ -812,6 +818,20 @@ export function draw(ctx: CanvasRenderingContext2D, s: State, v: View, L: Layout
   card(ctx, L.star);
   sprite(ctx, '⭐', L.star.x + L.star.h / 2, L.star.y + L.star.h / 2, L.star.h * 0.62);
   label(ctx, String(s.stars), L.star.x + L.star.h, L.star.y + L.star.h / 2 + 1, L.star.h * 0.52);
+  // What opens next, with a bar that fills as the stars come in.
+  const nx = nextUnlock(s);
+  if (nx) {
+    const sb = L.star;
+    sprite(ctx, nx.icon, sb.x + sb.w - 24, sb.y + sb.h / 2 - 3, 24, 0.9);
+    sprite(ctx, '🔒', sb.x + sb.w - 13, sb.y + sb.h / 2 + 7, 13);
+    const bw = sb.w - 20, frac = Math.min(1, Math.max(0, (s.stars - nx.from) / Math.max(1, nx.at - nx.from)));
+    rr(ctx, sb.x + 10, sb.y + sb.h - 8, bw, 4, 2);
+    ctx.fillStyle = '#e6d6b4';
+    ctx.fill();
+    rr(ctx, sb.x + 10, sb.y + sb.h - 8, Math.max(4, bw * frac), 4, 2);
+    ctx.fillStyle = '#ffb000';
+    ctx.fill();
+  }
   for (const bt of [L.book, L.sound, L.zoomIn, L.zoomOut]) {
     card(ctx, bt);
     sprite(ctx, bt.icon, bt.x + bt.w / 2, bt.y + bt.h / 2, bt.w * 0.55);

@@ -1241,3 +1241,34 @@ Object.assign(ART, {
   next: (g: G) => shape(g, '#ff9f1c', [P(-16, -28, 22, 0, -16, 28)]),
   prev: (g: G) => shape(g, '#ff9f1c', [P(16, -28, -22, 0, 16, 28)]),
 });
+
+// The zookeeper who fills food bowls.
+Object.assign(ART, {
+  feeder: (g: G) => {
+    shape(g, '#c3c9d3', [P(13, 22, 35, 22, 32, 42, 16, 42)], 4);
+    shape(g, '#f2cf5b', [E(24, 21, 10, 5)], 3);
+    g.strokeStyle = INK;
+    g.lineWidth = 2.5;
+    g.beginPath();
+    g.arc(24, 22, 11, Math.PI, 0);
+    g.stroke();
+    person(g, { skin: '#f2c79b', hair: '#7a4a22', shirt: '#ff9f1c', style: 'long', pants: '#6b5b4b' });
+  },
+});
+
+// New land, for the "next unlock" marker.
+Object.assign(ART, {
+  land: (g: G) => {
+    shape(g, '#b8de90', [R(-34, -26, 68, 52, 10)], 6);
+    fill(g, '#c4e69d', R(-34, -26, 34, 26, 0), R(0, 0, 34, 26, 0));
+    g.strokeStyle = INK;
+    g.lineWidth = 6;
+    g.beginPath();
+    R(-34, -26, 68, 52, 10)(g);
+    g.stroke();
+    line(g, INK, 9, 0, -12, 0, 12);
+    line(g, INK, 9, -12, 0, 12, 0);
+    line(g, '#fff', 4.5, 0, -12, 0, 12);
+    line(g, '#fff', 4.5, -12, 0, 12, 0);
+  },
+});

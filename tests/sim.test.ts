@@ -3,9 +3,9 @@ import { T, GATE, GOALS } from '../src/data';
 import {
   newState, step, placeHabitat, moveHabitat, setPath, placeStand, addAnimal, setFood, refill,
   addItem, scoop, callVet, smashAt, placeDecor, boosted, renameHabitat, hearts, baseHearts, exportSave, importSave, reachableHabitats,
-  goalProgress, skipGoal, canPlaceHabitat, bounds, isBaby, catchMonkey,
+  goalProgress, skipGoal, canPlaceHabitat, bounds, isBaby, catchMonkey, nextUnlock,
 } from '../src/sim';
-import { SPECIES } from '../src/data';
+import { SPECIES, SHOPS, BIOMES, PLOTS, FOODS, ITEMS } from '../src/data';
 import type { SpeciesId } from '../src/data';
 import type { State } from '../src/sim';
 
@@ -207,12 +207,12 @@ describe('visitors and stars', () => {
 });
 
 describe('unlocks and goals', () => {
-  it('locks the lion until five lifetime stars', () => {
+  it('locks the lion, its food, and its toy until the lion unlocks', () => {
     const s = newState();
     const id = placeHabitat(s, 13, 22, 'grass');
     expect(addAnimal(s, id, 'lion')).toBe(false);
     expect(setFood(s, id, 'meat')).toBe(false);
-    s.stars = 5;
+    s.stars = SPECIES.lion.unlock;
     expect(addAnimal(s, id, 'lion')).toBe(true);
     expect(setFood(s, id, 'meat')).toBe(true);
     expect(addItem(s, id, 'rock')).toBe(true);
@@ -236,12 +236,12 @@ describe('unlocks and goals', () => {
 
   it('reaches an unlocked lion from an empty zoo through play', () => {
     const { s, id } = zebraZoo();
-    for (let i = 0; i < 40 && s.stars < 5; i++) {
+    for (let i = 0; i < 120 && s.stars < SPECIES.lion.unlock; i++) {
       run(s, 10);
       refill(s, id);
       s.habitats[0].poops = [];
     }
-    expect(s.stars).toBeGreaterThanOrEqual(5);
+    expect(s.stars).toBeGreaterThanOrEqual(SPECIES.lion.unlock);
     const lions = placeHabitat(s, 9, 20, 'grass');
     expect(addAnimal(s, lions, 'lion')).toBe(true);
   });
@@ -286,7 +286,7 @@ describe('new species, biomes, and plots', () => {
     const s = newState();
     expect(placeHabitat(s, 9, 20, 'sand')).toBe(0);
     expect(placeHabitat(s, 5, 20, 'grass')).toBe(0); // outside the first plot
-    s.stars = 10;
+    s.stars = Math.max(PLOTS[1].stars, BIOMES.sand.unlock);
     expect(placeHabitat(s, 9, 20, 'sand')).toBeGreaterThan(0);
     expect(placeHabitat(s, 5, 20, 'grass')).toBeGreaterThan(0);
     expect(bounds(s).x0).toBe(5);
@@ -294,7 +294,7 @@ describe('new species, biomes, and plots', () => {
 
   it('keeps at most two toys, dropping the oldest', () => {
     const s = newState();
-    s.stars = 50;
+    s.stars = 1e6;
     const h = placeHabitat(s, 13, 22, 'grass');
     addItem(s, h, 'tree');
     addItem(s, h, 'rock');
@@ -391,16 +391,18 @@ describe('save migration', () => {
     run(s, 20);
     const old = JSON.parse(exportSave(s));
     old.version = 1;
-    for (const k of ['journal', 'event', 'eventT', 'events', 'seenStars', 'muted', 'decor', 'keeper']) delete old.state[k];
+    for (const k of ['journal', 'event', 'eventT', 'events', 'seenStars', 'muted', 'decor', 'staff']) delete old.state[k];
+    old.state.keeper = { x: 14, y: 29, habId: 0, px: 0, py: 0, wait: 0 };
     for (const h of old.state.habitats) for (const k of ['loveT', 'hits', 'hitT', 'name']) delete h[k];
     old.state.stands = [{ id: 900, x: 10, y: 28 }];
-    for (const p of old.state.visitors) for (const k of ['stops', 'fresh']) delete p[k];
+    for (const p of old.state.visitors) for (const k of ['stops', 'fresh', 'wows']) delete p[k];
     const loaded = importSave(JSON.stringify(old))!;
     expect(loaded.habitats.length).toBe(1);
     expect(loaded.habitats[0].loveT).toBe(0);
     expect(loaded.journal).toEqual([]);
     expect(loaded.decor).toEqual([]);
-    expect(loaded.keeper).toBeNull();
+    expect(loaded.staff).toEqual([{ role: 'scoop', x: 14, y: 29, habId: 0, px: 0, py: 0, wait: 0 }]);
+    expect('keeper' in loaded).toBe(false);
     expect(loaded.habitats[0].hits).toBe(0);
     expect(loaded.habitats[0].name).toBe('');
     expect(loaded.stands[0].kind).toBe('drink');
@@ -459,7 +461,7 @@ describe('decorations', () => {
     expect(boosted(s, h)).toBe(true);
   });
 
-  it('doubles the stars from a wow', () => {
+  it('adds a bonus star to each wow', () => {
     const plain = zebraZoo(), fancy = zebraZoo();
     placeDecor(fancy.s, 12, 26, 'flowers');
     plain.s.goal = fancy.s.goal = 99; // no goal stars in this count
@@ -467,7 +469,8 @@ describe('decorations', () => {
     run(fancy.s, 12);
     expect(plain.s.wows).toBeGreaterThan(0);
     expect(fancy.s.wows).toBe(plain.s.wows);
-    expect(fancy.s.stars).toBe(plain.s.stars * 2);
+    expect(plain.s.stars).toBe(plain.s.wows * T.wowStars);
+    expect(fancy.s.stars).toBe(fancy.s.wows * (T.wowStars + T.decorBonus));
   });
 });
 
@@ -491,29 +494,34 @@ describe('habitat names', () => {
   });
 });
 
-describe('the zookeeper', () => {
-  function zoo(n: number) {
+describe('zookeepers', () => {
+  const SPOTS = [[9, 20], [14, 20], [9, 25], [16, 25], [5, 20], [20, 20], [5, 25], [20, 25]];
+  function zoo(n: number, fed = false) {
     const s = newState(3);
-    const spots = [[9, 20], [14, 20], [9, 25], [16, 25]];
-    const ids = spots.slice(0, n).map(([x, y]) => {
+    s.stars = 1e6; // land for eight habitats
+    s.seenStars = 1e6;
+    s.eventT = 9999;
+    const ids = SPOTS.slice(0, n).map(([x, y]) => {
       const id = placeHabitat(s, x, y, 'grass');
       addAnimal(s, id, 'zebra');
+      if (fed) setFood(s, id, 'hay');
       return id;
     });
     return { s, ids };
   }
+  const count = (s: State, role: string) => s.staff.filter(k => k.role === role).length;
 
-  it('does not come to a zoo with fewer than three habitats', () => {
+  it('sends nobody to a zoo with fewer than three habitats', () => {
     const { s } = zoo(2);
     run(s, T.poopEvery * 2 + 5);
-    expect(s.keeper).toBeNull();
+    expect(s.staff).toEqual([]);
     expect(s.habitats.every(h => h.poops.length === 2)).toBe(true);
   });
 
-  it('arrives at the third habitat and keeps every habitat clean', () => {
+  it('sends a scooper at the third habitat, who keeps every habitat clean', () => {
     const { s } = zoo(3);
     step(s);
-    expect(s.keeper).not.toBeNull();
+    expect(count(s, 'scoop')).toBe(1);
     expect(s.events).toContain('unlock');
     run(s, T.poopEvery * 6);
     // Without her, each habitat would hold six poops by now.
@@ -530,26 +538,89 @@ describe('the zookeeper', () => {
     expect(s.habitats.find(h => h.id === ids[1])!.poops.length).toBe(0);
   });
 
-  it('stays after a habitat is smashed, and survives a save', () => {
+  it('sends more scoopers and a feeder as the zoo grows', () => {
+    const { s } = zoo(6);
+    step(s);
+    step(s);
+    expect(count(s, 'scoop')).toBe(Math.floor(6 / T.keeperAt));
+    expect(count(s, 'feed')).toBe(1);
+    expect(zooCount(5)).toBe(0);
+    function zooCount(n: number) {
+      const z = zoo(n);
+      step(z.s);
+      return count(z.s, 'feed');
+    }
+  });
+
+  it('has the feeder keep bowls filled, but only with food the player chose', () => {
+    const { s, ids } = zoo(6, true);
+    s.habitats[0].food = null; // the player never picked a food here
+    s.habitats[0].bowl = 0;
+    run(s, T.bowlSecs * 3);
+    expect(s.habitats.filter(h => h.id !== ids[0]).every(h => h.bowl > 0)).toBe(true);
+    expect(s.habitats[0].bowl).toBe(0);
+    expect(s.habitats[0].food).toBeNull();
+  });
+
+  it('keeps its keepers after a habitat is smashed, and through a save', () => {
     const { s } = zoo(3);
     step(s);
     for (let i = 0; i < T.smashHits; i++) smashAt(s, 9, 25);
     expect(s.habitats.length).toBe(2);
     run(s, T.poopEvery * 3);
-    expect(s.keeper).not.toBeNull();
+    expect(count(s, 'scoop')).toBe(1);
     expect(s.habitats.every(h => h.poops.length <= 1)).toBe(true);
-    expect(importSave(exportSave(s))!.keeper).not.toBeNull();
+    expect(importSave(exportSave(s))!.staff.length).toBe(1);
+  });
+});
+
+describe('pacing rules', () => {
+  it('caps how many habitats can wow one visitor, with one more after a drink', () => {
+    const s = newState(5);
+    s.stars = 1e6;
+    s.seenStars = 1e6;
+    s.goal = 99;
+    s.eventT = 9999;
+    for (const [x, y] of [[5, 21], [9, 21], [15, 21], [19, 21], [5, 26], [9, 26]]) {
+      const id = placeHabitat(s, x, y, 'grass');
+      addAnimal(s, id, 'zebra');
+      addAnimal(s, id, 'zebra');
+      setFood(s, id, 'hay');
+    }
+    for (let x = 5; x <= 23; x++) setPath(s, x, 25);
+    for (let y = 26; y < GATE.y; y++) setPath(s, GATE.x, y);
+    placeStand(s, 15, 26, 'drink');
+    let most = 0, mostDry = 0;
+    for (let i = 0; i < 1500; i++) {
+      if (i % 500 === 0) for (const h of s.habitats) { h.bowl = T.bowlSecs; h.poops = []; }
+      step(s);
+      for (const p of s.visitors) {
+        most = Math.max(most, p.wows);
+        if (!p.drank) mostDry = Math.max(mostDry, p.wows);
+      }
+    }
+    expect(mostDry).toBe(T.wowsMax);
+    expect(most).toBe(T.wowsMax + T.wowsAfterDrink);
+  });
+
+  it('never unlocks an animal before its habitat, food, and toy', () => {
+    for (const sp of Object.values(SPECIES)) {
+      expect(BIOMES[sp.biome].unlock).toBeLessThanOrEqual(sp.unlock);
+      expect(FOODS[sp.food].unlock).toBeLessThanOrEqual(sp.unlock);
+      if (sp.friend !== 'buddy') expect(ITEMS[sp.friend].unlock).toBeLessThanOrEqual(sp.unlock);
+    }
   });
 });
 
 describe('stores and activities', () => {
   /** A zebra zoo with no goal stars and no events, so stars come only from visitors. */
+  const BASE = 1e6; // enough stars that everything is unlocked
   function quiet() {
     const z = zebraZoo();
     z.s.goal = 99;
     z.s.eventT = 9999;
-    z.s.stars = 50;
-    z.s.seenStars = 50;
+    z.s.stars = BASE;
+    z.s.seenStars = BASE;
     return z;
   }
 
@@ -557,7 +628,7 @@ describe('stores and activities', () => {
     const s = newState();
     expect(placeStand(s, 10, 28, 'carousel')).toBe(false);
     expect(placeStand(s, 10, 28, 'drink')).toBe(true);
-    s.stars = 28;
+    s.stars = SHOPS.carousel.unlock;
     expect(placeStand(s, 11, 28, 'carousel')).toBe(true);
     expect(s.stands.map(st => st.kind)).toEqual(['drink', 'carousel']);
   });
@@ -568,8 +639,8 @@ describe('stores and activities', () => {
     run(plain.s, 30);
     run(fun.s, 30);
     expect(fun.s.wows).toBeGreaterThan(0);
-    expect(fun.s.stars - 50 - fun.s.wows).toBeGreaterThan(0); // stars beyond the wows
-    expect(plain.s.stars - 50 - plain.s.wows).toBe(0);
+    expect(fun.s.stars - BASE - fun.s.wows * T.wowStars).toBeGreaterThan(0); // stars beyond the wows
+    expect(plain.s.stars - BASE - plain.s.wows * T.wowStars).toBe(0);
     expect(fun.s.visitors.some(p => p.stops.includes('playground'))).toBe(true);
   });
 
@@ -620,5 +691,20 @@ describe('stores and activities', () => {
     run(s, 20);
     expect(s.visitors.every(p => p.stops.length === 0)).toBe(true);
     expect(s.wows).toBeGreaterThan(0);
+  });
+});
+
+describe('the next unlock', () => {
+  it('points at the cheapest thing still locked and ends when nothing is', () => {
+    const s = newState();
+    const first = nextUnlock(s)!;
+    expect(first.at).toBeGreaterThan(0);
+    expect(first.from).toBe(0);
+    s.stars = first.at;
+    const second = nextUnlock(s)!;
+    expect(second.at).toBeGreaterThan(first.at);
+    expect(second.from).toBe(first.at);
+    s.stars = 1e9;
+    expect(nextUnlock(s)).toBeNull();
   });
 });
