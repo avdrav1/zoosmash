@@ -1,7 +1,7 @@
 // The simulation: all game state and rules. Nothing here touches the canvas.
 // Time advances only through step(), in fixed steps of T.step seconds.
 
-import { T, GATE, SPECIES, FOODS, ITEMS, GOALS, BIOMES, PLOTS, DECOR, SHOPS } from './data';
+import { T, GATE, SPECIES, FOODS, ITEMS, GOALS, BIOMES, PLOTS, DECOR, SHOPS, BABY_NAMES } from './data';
 import type { Biome, FoodId, ItemId, SpeciesId, DecorId, ShopId } from './data';
 
 export interface Animal {
@@ -11,7 +11,12 @@ export interface Animal {
   zero: number; // seconds spent at zero hearts
   sick: number; // seconds spent sick
   boost: number; // seconds left of the post-Vet one-heart floor
-  born?: number; // game time of birth, for babies
+  born?: number; // game time of birth, for animals born in the zoo
+  egg?: number; // seconds left to hatch; set only while this is an egg
+  name?: string; // given at birth; the player can change it
+  rare?: boolean; // a golden animal
+  careT?: number; // seconds until a baby next asks for care
+  want?: number; // seconds left on a baby's current request
 }
 
 export interface Habitat {
@@ -89,6 +94,12 @@ export interface State {
   fx: { x: number; y: number; icon: string; t: number }[];
   guideDone: boolean;
   journal: SpeciesId[]; // stickers earned, in order
+  babies: SpeciesId[]; // species that have had young here
+  released: SpeciesId[]; // species with an animal released to the wild
+  rares: SpeciesId[]; // species with a golden baby
+  babyCount: number;
+  releaseCount: number;
+  news: { habId: number; animalId: number; t: number } | null; // the "new baby" banner
   event: ZooEvent | null;
   eventT: number; // seconds until the next event
   events: string[]; // things that just happened, for sound; the game loop drains it
@@ -113,7 +124,7 @@ export function newState(seed = 1): State {
     seed, nextId: 1, time: 0, stars: 0, wows: 0, goal: 0, goalBase: 0,
     habitats: [], paths: {}, stands: [], decor: [], visitors: [], extras: [], vets: [],
     spawnT: 5, fx: [], guideDone: false,
-    staff: [], journal: [], event: null, eventT: T.firstEvent, events: [], seenStars: 0, muted: false,
+    staff: [], journal: [], babies: [], released: [], rares: [], babyCount: 0, releaseCount: 0, news: null, event: null, eventT: T.firstEvent, events: [], seenStars: 0, muted: false,
   };
 }
 
@@ -159,7 +170,7 @@ export function nextUnlock(s: State): { icon: string; at: number; from: number }
   return { ...next, from: earlier.length ? earlier[earlier.length - 1].at : 0 };
 }
 
-export const isBaby = (s: State, a: Animal): boolean => a.born != null && s.time - a.born < T.babyGrow;
+export const isBaby = (s: State, a: Animal): boolean => a.egg == null && a.born != null && s.time - a.born < T.babyGrow;
 
 export function inBounds(s: State, x: number, y: number): boolean {
   const b = bounds(s);
@@ -205,7 +216,7 @@ export function needs(h: Habitat): { biome: boolean; food: boolean; friend: bool
   const first = h.animals[0];
   if (!first) return null;
   const sp = SPECIES[first.species];
-  const living = h.animals.filter(a => a.status !== 'dead').length;
+  const living = h.animals.filter(a => a.status !== 'dead' && a.egg == null).length; // an egg is no company yet
   return {
     biome: sp.biome === h.biome,
     food: h.food === sp.food && h.bowl > 0,
@@ -223,7 +234,7 @@ export function baseHearts(h: Habitat): number {
 }
 
 export function hearts(h: Habitat, a: Animal): number {
-  if (a.status !== 'ok') return 0;
+  if (a.status !== 'ok' || a.egg != null) return 0;
   return Math.max(baseHearts(h), a.boost > 0 ? 1 : 0);
 }
 
@@ -419,6 +430,48 @@ export function placeDecor(s: State, x: number, y: number, kind: DecorId): boole
   return true;
 }
 
+/** Answers one baby's request for care in this habitat. */
+export function careFor(s: State, habId: number): boolean {
+  const h = s.habitats.find(h => h.id === habId);
+  const a = h?.animals.find(a => (a.want ?? 0) > 0);
+  if (!h || !a) return false;
+  a.want = 0;
+  a.careT = T.careEvery * (0.7 + 0.6 * rnd(s));
+  s.stars += T.careStars;
+  addFx(s, h.x + 1.5, h.y + 1.2, '💖');
+  emit(s, 'care');
+  return true;
+}
+
+/** A grown animal born in the zoo can go back to the wild, as long as two animals stay behind. */
+export function releasable(s: State, h: Habitat): Animal | undefined {
+  if (h.animals.filter(a => a.egg == null && a.status !== 'dead').length <= 2) return undefined;
+  return h.animals.find(a => a.born != null && a.egg == null && a.status === 'ok' && !isBaby(s, a));
+}
+
+/** Releases one grown, zoo-born animal to the wild for a reward. */
+export function release(s: State, habId: number): boolean {
+  const h = s.habitats.find(h => h.id === habId);
+  const a = h && releasable(s, h);
+  if (!h || !a) return false;
+  h.animals.splice(h.animals.indexOf(a), 1);
+  const prize = Math.max(T.releaseStars, Math.round(SPECIES[a.species].unlock * T.releaseShare)) * (a.rare ? T.rareTimes : 1);
+  s.stars += prize;
+  s.releaseCount++;
+  if (!s.released.includes(a.species)) s.released.push(a.species);
+  addFx(s, h.x + 1.5, h.y + 1, 'dove');
+  addFx(s, h.x + 2.1, h.y + 1.3, '⭐');
+  emit(s, 'release');
+  return true;
+}
+
+export function renameAnimal(s: State, habId: number, animalId: number, name: string): boolean {
+  const a = s.habitats.find(h => h.id === habId)?.animals.find(a => a.id === animalId);
+  if (!a) return false;
+  a.name = name.replace(/\s+/g, ' ').trim().slice(0, T.nameMax).trim() || a.name;
+  return true;
+}
+
 /** Catches the escaped monkey if the tap lands on it. Coordinates are in tiles. */
 export function catchMonkey(s: State, x: number, y: number): boolean {
   const e = s.event;
@@ -445,6 +498,8 @@ export function goalProgress(s: State): [number, number] | null {
   if (g.kind === 'wows') return [Math.min(g.n, s.wows - s.goalBase), g.n];
   if (g.kind === 'stand') return [Math.min(g.n, s.stands.length), g.n];
   if (g.kind === 'decor') return [Math.min(g.n, s.decor.length), g.n];
+  if (g.kind === 'babies') return [Math.min(g.n, s.babyCount), g.n];
+  if (g.kind === 'release') return [Math.min(g.n, s.releaseCount), g.n];
   let best = 0;
   for (const h of s.habitats)
     for (const a of h.animals) if (a.species === g.species) best = Math.max(best, hearts(h, a));
@@ -574,7 +629,9 @@ function arrive(s: State, v: Visitor): void {
         s.wows++;
         star(s, v, 'wow');
         // A wow is worth T.wowStars, plus a bonus when a decoration is nearby.
-        const more = T.wowStars - 1 + (boosted(s, h) ? T.decorBonus : 0);
+        const cute = h.animals.some(a => isBaby(s, a)); // visitors love a baby
+        if (cute) setBubble(v, 'aww');
+        const more = T.wowStars - 1 + (boosted(s, h) ? T.decorBonus : 0) + (cute ? T.babyBonus : 0);
         s.stars += more;
         for (let i = 1; i <= more; i++) addFx(s, v.x + 0.4 * i, v.y - 0.8 + 0.15 * i, '⭐');
       }
@@ -772,6 +829,76 @@ function stepEvent(s: State, dt: number): void {
   }
 }
 
+/** Babies asking for care right now, across the zoo. Recounted at the start of every step. */
+let asking = 0;
+
+/** Turns an egg or a newborn into a named baby and announces it. */
+function welcome(s: State, h: Habitat, a: Animal): void {
+  delete a.egg;
+  a.born = s.time;
+  a.name = BABY_NAMES[Math.floor(rnd(s) * BABY_NAMES.length)];
+  if (rnd(s) < T.rareChance) {
+    a.rare = true;
+    if (!s.rares.includes(a.species)) s.rares.push(a.species);
+  }
+  a.careT = T.careFirst;
+  s.babyCount++;
+  if (!s.babies.includes(a.species)) s.babies.push(a.species);
+  s.news = { habId: h.id, animalId: a.id, t: T.newsSecs };
+  addFx(s, h.x + 1.5, h.y + 1.5, a.rare ? '✨' : '💕');
+  emit(s, a.rare ? 'rare' : 'baby');
+}
+
+/** Young: the wait for a family, eggs warming in the nest, and babies asking for care. */
+function stepFamily(s: State, h: Habitat, species: SpeciesId, dt: number): void {
+  const sp = SPECIES[species];
+  const grown = h.animals.filter(a => a.egg == null && !isBaby(s, a) && hearts(h, a) === 3).length;
+  const nesting = h.animals.some(a => a.egg != null);
+  // Two grown animals that both hold three hearts, with room and no eggs already waiting.
+  if (grown >= 2 && !nesting && h.animals.length < T.habMax) {
+    h.loveT += dt;
+    if (h.loveT >= sp.wait) {
+      h.loveT = 0;
+      const [lo, hi] = sp.litter;
+      const n = Math.min(T.habMax - h.animals.length, lo + Math.floor(rnd(s) * (hi - lo + 1)));
+      for (let i = 0; i < n; i++) {
+        const a: Animal = { id: s.nextId++, species, status: 'ok', zero: 0, sick: 0, boost: 0 };
+        h.animals.push(a);
+        if (sp.young === 'egg') a.egg = sp.hatch;
+        else welcome(s, h, a);
+      }
+      if (sp.young === 'egg') {
+        addFx(s, h.x + 1.5, h.y + 0.8, '🥚');
+        emit(s, 'egg');
+      }
+    }
+  } else {
+    h.loveT = 0;
+  }
+
+  const warm = baseHearts(h) >= T.hatchHearts;
+  for (const a of h.animals) {
+    if (a.egg != null) {
+      if (warm && (a.egg -= dt) <= 0) welcome(s, h, a);
+    } else if (isBaby(s, a) && a.status === 'ok') {
+      // Now and then a baby asks for care. Nothing bad happens if nobody comes.
+      if ((a.want ?? 0) > 0) {
+        if ((a.want! -= dt) <= 0) a.careT = T.careEvery * (0.7 + 0.6 * rnd(s));
+      } else if ((a.careT = (a.careT ?? T.careFirst) - dt) <= 0) {
+        // Only a couple of babies ask at once, so care stays a treat and not a flood.
+        if (asking < T.careAtOnce) {
+          asking++;
+          a.want = T.careWait;
+        } else {
+          a.careT = 5;
+        }
+      }
+    } else if (a.want) {
+      a.want = 0; // grown up
+    }
+  }
+}
+
 /** Advances the whole zoo by one fixed step. */
 export function step(s: State): void {
   const dt = T.step;
@@ -779,6 +906,8 @@ export function step(s: State): void {
 
   const treating = new Set<number>();
   for (const v of s.vets) if (v.animalId != null) treating.add(v.animalId);
+  asking = 0;
+  for (const h of s.habitats) for (const a of h.animals) if ((a.want ?? 0) > 0) asking++;
 
   for (const h of s.habitats) {
     if (h.hits > 0 && (h.hitT -= dt) <= 0) h.hits = 0;
@@ -791,6 +920,7 @@ export function step(s: State): void {
       }
     }
     for (const a of h.animals) {
+      if (a.egg != null || isBaby(s, a)) continue; // eggs and babies cannot get sick
       if (treating.has(a.id)) continue; // the clock stops while the Vet works
       if (a.status === 'ok') {
         a.boost = Math.max(0, a.boost - dt);
@@ -820,19 +950,7 @@ export function step(s: State): void {
       addFx(s, h.x + 1.5, h.y + 0.6, 'book');
       emit(s, 'sticker');
     }
-
-    // Babies: two animals that both hold three hearts long enough, if there is room.
-    if (first && h.animals.length < T.habMax && h.animals.filter(a => hearts(h, a) === 3).length >= 2) {
-      h.loveT += dt;
-      if (h.loveT >= T.babyAfter) {
-        h.loveT = 0;
-        h.animals.push({ id: s.nextId++, species: first.species, status: 'ok', zero: 0, sick: 0, boost: 0, born: s.time });
-        addFx(s, h.x + 1.5, h.y + 1.5, '💕');
-        emit(s, 'baby');
-      }
-    } else {
-      h.loveT = 0;
-    }
+    if (first) stepFamily(s, h, first.species, dt);
   }
 
   stepVets(s, dt);
@@ -856,6 +974,7 @@ export function step(s: State): void {
     }
   }
 
+  if (s.news && (s.news.t -= dt) <= 0) s.news = null;
   checkGoal(s);
   stepEvent(s, dt);
 

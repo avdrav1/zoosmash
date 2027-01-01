@@ -2,7 +2,7 @@
 
 import { T, GATE, BIOMES, SPECIES, FOODS, ITEMS, GOALS, DECOR, SHOPS } from './data';
 import type { FoodId, ItemId, SpeciesId, DecorId, ShopId } from './data';
-import { hearts, needs, goalProgress, walkable, habitatAt, standAt, decorAt, boosted, bounds, isBaby, nextUnlock } from './sim';
+import { hearts, needs, goalProgress, walkable, habitatAt, standAt, decorAt, boosted, bounds, isBaby, nextUnlock, releasable } from './sim';
 import type { State, Habitat } from './sim';
 import { ART, INK } from './art';
 import { FACTS } from './facts';
@@ -57,6 +57,8 @@ export interface Layout {
   event: Box | null;
   panel: Box | null; // needs panel for the selected habitat
   nameBtn: Btn | null; // name tag under the panel
+  releaseBtn: Btn | null; // sends a grown, zoo-born animal back to the wild
+  news: Box | null; // the "new baby" banner
   journal: {
     box: Box; close: Btn; reset: Btn; prev: Btn | null; next: Btn | null; page: number; pages: number;
     cards: (Box & { id: SpeciesId })[];
@@ -295,16 +297,28 @@ export function layout(s: State, v: View): Layout {
   // side, so the habitat itself stays in view.
   const pu = Math.max(1, u);
   const pw = Math.min(330 * pu, v.w - 16);
-  let panel: Box | null = null, nameBtn: Btn | null = null;
-  if (v.selected != null && !v.journal) {
+  let panel: Box | null = null, nameBtn: Btn | null = null, releaseBtn: Btn | null = null;
+  const panelY = flat ? mapTop : v.w >= 900 ? 8 : mapTop || row2Y;
+  const sel = v.journal ? undefined : s.habitats.find(h => h.id === v.selected);
+  if (sel) {
     if (flat) {
-      panel = { x: 8, y: mapTop, w: pw, h: 64 * pu };
-      nameBtn = { id: 'name', icon: 'pencil', x: panel.x + pw + 8, y: mapTop + 8, w: Math.max(150, Math.min(300, goal.x - (panel.x + pw + 16))), h: 48 };
+      panel = { x: 8, y: panelY, w: pw, h: 64 * pu };
+      nameBtn = { id: 'name', icon: 'pencil', x: panel.x + pw + 8, y: panelY + 8, w: Math.max(150, Math.min(300, goal.x - (panel.x + pw + 16))), h: 48 };
     } else {
-      panel = { x: (v.w - pw) / 2, y: v.w >= 900 ? 8 : mapTop || row2Y, w: pw, h: 64 * pu };
+      panel = { x: (v.w - pw) / 2, y: panelY, w: pw, h: 64 * pu };
       nameBtn = { id: 'name', icon: 'pencil', x: panel.x, y: panel.y + panel.h + 8, w: pw, h: Math.max(48, 46 * pu) };
     }
+    // The release button shares the name tag's row when an animal is ready to go.
+    if (releasable(s, sel)) {
+      const rw = Math.max(56, nameBtn.h + 8);
+      nameBtn.w -= rw + 8;
+      releaseBtn = { id: 'release', icon: 'dove', x: nameBtn.x + nameBtn.w + 8, y: nameBtn.y, w: rw, h: nameBtn.h };
+    }
   }
+  // The "new baby" banner sits just below whatever is at the top center.
+  const nw = Math.min(310, v.w - 16);
+  const newsY = (panel && nameBtn ? Math.max(panel.y + panel.h, nameBtn.y + nameBtn.h) : panelY - 8) + 8;
+  const news: Box | null = s.news && !v.journal ? { x: (v.w - nw) / 2, y: newsY, w: nw, h: 50 } : null;
 
   let journal: Layout['journal'] = null;
   if (v.journal) {
@@ -332,7 +346,7 @@ export function layout(s: State, v: View): Layout {
       })),
     };
   }
-  return { bar, tray, trayBox, barTop, mapTop, star, book, sound, zoomIn, zoomOut, goal, skip, event, panel, nameBtn, journal };
+  return { bar, tray, trayBox, barTop, mapTop, star, book, sound, zoomIn, zoomOut, goal, skip, event, panel, nameBtn, releaseBtn, news, journal };
 }
 
 // ------------------------------------------------------------------ draw
@@ -411,11 +425,20 @@ function drawHabitat(ctx: CanvasRenderingContext2D, s: State, v: View, h: Habita
   });
   for (const p of h.poops) sprite(ctx, '💩', ...at(p.x, p.y), t * 0.42);
 
-  // Animals. Babies are drawn smaller.
+  // Animals. Babies are drawn smaller; eggs wait in nests along the side.
+  let nests = 0;
   h.animals.forEach((a, i) => {
     const icon = SPECIES[a.species].icon;
-    const k = isBaby(s, a) ? 0.6 : 1;
+    const young = isBaby(s, a);
+    const k = young ? 0.6 : 1;
     const hrt = hearts(h, a);
+    if (a.egg != null) {
+      const [ex, ey] = at(3.02, 1.25 + nests++ * 0.5);
+      sprite(ctx, 'nest', ex, ey + t * 0.08, t * 0.46);
+      // An egg wobbles when it is about to hatch.
+      sprite(ctx, '🥚', ex, ey - t * 0.06, t * 0.28, 1, a.egg < 15 ? Math.sin(s.time * 14) * 0.25 : 0);
+      return;
+    }
     if (a.status === 'dead') {
       const [ax, ay] = at(0.75 + i * 0.7, 2.1);
       sprite(ctx, icon, ax, ay + t * 0.15, t * 0.8 * k, 0.6, Math.PI / 2);
@@ -435,7 +458,37 @@ function drawHabitat(ctx: CanvasRenderingContext2D, s: State, v: View, h: Habita
       const hop = Math.abs(Math.sin(s.time * 3 + a.id)) * t * 0.05;
       const ax = x + (px + 0.5) * t, ay = y + (py + 0.5) * t;
       shadow(ctx, ax, ay + t * 0.36 * k, t * 0.3 * k);
+      if (a.rare) {
+        // A golden animal glows.
+        ctx.fillStyle = 'rgba(255,210,63,0.55)';
+        ctx.beginPath();
+        ctx.arc(ax, ay - hop, t * 0.42 * k, 0, Math.PI * 2);
+        ctx.fill();
+      }
       sprite(ctx, icon, ax, ay - hop, t * 0.88 * k, 1, 0, Math.cos(ph) < 0);
+      if (a.rare) sprite(ctx, '✨', ax + t * 0.32 * k, ay - hop - t * 0.34 * k, t * 0.3);
+      if (young && a.name) {
+        setFont(ctx, t * 0.17);
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.lineWidth = 3;
+        ctx.strokeStyle = 'rgba(255,255,255,0.85)';
+        ctx.strokeText(a.name, ax, ay + t * 0.34);
+        ctx.fillStyle = INK;
+        ctx.fillText(a.name, ax, ay + t * 0.34);
+      }
+      if ((a.want ?? 0) > 0) {
+        // A baby asking for care.
+        const bx = ax + t * 0.28, by = ay - hop - t * 0.42;
+        ctx.fillStyle = '#fff';
+        ctx.strokeStyle = INK;
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.arc(bx, by, t * 0.24 + Math.sin(s.time * 6) * t * 0.015, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+        sprite(ctx, 'bottle', bx, by, t * 0.3);
+      }
     }
   });
 
@@ -443,7 +496,19 @@ function drawHabitat(ctx: CanvasRenderingContext2D, s: State, v: View, h: Habita
   if (h.animals.length) {
     const n = Math.max(...h.animals.map(a => hearts(h, a)));
     for (let i = 0; i < 3; i++) sprite(ctx, '❤️', x + w / 2 + (i - 1) * t * 0.4, y + t * 0.34, t * 0.32, i < n ? 1 : 0.25);
-    // A sparkle shows that a decoration nearby is doubling this habitat's wows.
+    // The family meter fills while two grown animals are both fully happy.
+    const wait = SPECIES[h.animals[0].species].wait;
+    if (h.loveT > 0) {
+      const mw = t * 1.1, mx = x + w / 2 - mw / 2 + t * 0.12, my = y + t * 0.58;
+      rr(ctx, mx, my, mw, t * 0.1, t * 0.05);
+      ctx.fillStyle = 'rgba(255,255,255,0.75)';
+      ctx.fill();
+      rr(ctx, mx, my, Math.max(t * 0.1, mw * Math.min(1, h.loveT / wait)), t * 0.1, t * 0.05);
+      ctx.fillStyle = '#ff7eb6';
+      ctx.fill();
+      sprite(ctx, '💕', mx - t * 0.16, my + t * 0.05, t * 0.24);
+    }
+    // A sparkle shows that a decoration nearby is adding to this habitat's wows.
     if (boosted(s, h)) sprite(ctx, '✨', x + w / 2 + t * 0.85, y + t * 0.32, t * 0.36);
   }
 
@@ -557,7 +622,8 @@ function drawGoal(ctx: CanvasRenderingContext2D, s: State, v: View, L: Layout): 
     sprite(ctx, SPECIES[g.species].icon, x, cy - 8 * u, 28 * u);
     for (let i = 0; i < g.n; i++) sprite(ctx, '❤️', x + (26 + i * 17) * u, cy - 8 * u, 14 * u, i < p[0] ? 1 : 0.25);
   } else {
-    sprite(ctx, g.kind === 'wows' ? '🤩' : g.kind === 'decor' ? 'flowers' : 'stand', x, cy - 8 * u, 28 * u);
+    const goalIcon = { wows: '🤩', decor: 'flowers', stand: 'stand', babies: 'bottle', release: 'dove' }[g.kind];
+    sprite(ctx, goalIcon, x, cy - 8 * u, 28 * u);
     label(ctx, `${p[0]}/${p[1]}`, x + 22 * u, cy - 8 * u, 17 * u);
   }
   sprite(ctx, '⭐', x - 4 * u, cy + 18 * u, 14 * u);
@@ -612,6 +678,9 @@ function drawJournal(ctx: CanvasRenderingContext2D, s: State, v: View, J: NonNul
     card(ctx, c, got ? '#fffdf5' : '#eadbbd', INK, 3);
     const cx = c.x + c.w / 2;
     const art = Math.min(c.w * 0.55, c.h * 0.36);
+    // Three more marks to earn for each animal: a baby, a release, a golden one.
+    const marks: [string, boolean][] = [['bottle', s.babies.includes(c.id)], ['dove', s.released.includes(c.id)], ['gem', s.rares.includes(c.id)]];
+    marks.forEach(([icon, earned], i) => sprite(ctx, icon, c.x + c.w - 16 - i * 21, c.y + 17, 17, earned ? 1 : 0.16));
     if (got) {
       sprite(ctx, '⭐', c.x + 20, c.y + 20, 20);
       sprite(ctx, sp.icon, cx, c.y + c.h * 0.25, art);
@@ -621,9 +690,10 @@ function drawJournal(ctx: CanvasRenderingContext2D, s: State, v: View, J: NonNul
       sprite(ctx, sp.icon, cx, c.y + c.h * 0.3, art, 0.16);
       sprite(ctx, '❔', cx, c.y + c.h * 0.3, art * 0.5);
       if (s.stars < sp.unlock) {
-        sprite(ctx, '🔒', cx - 24, c.y + c.h * 0.68, 26);
-        label(ctx, short(sp.unlock), cx + 2, c.y + c.h * 0.69, 20, 'center');
-        sprite(ctx, '⭐', cx + 30, c.y + c.h * 0.68, 24);
+        const wide = short(sp.unlock).length >= 3 ? 12 : 0; // room for long prices
+        sprite(ctx, '🔒', cx - 24 - wide, c.y + c.h * 0.68, 22);
+        label(ctx, short(sp.unlock), cx + 1, c.y + c.h * 0.69, 19, 'center');
+        sprite(ctx, '⭐', cx + 28 + wide, c.y + c.h * 0.68, 22);
       } else {
         for (let i = 0; i < 3; i++) sprite(ctx, '❤️', cx + (i - 1) * 26, c.y + c.h * 0.68, 22, 0.3);
       }
@@ -853,6 +923,22 @@ export function draw(ctx: CanvasRenderingContext2D, s: State, v: View, L: Layout
 
   const sel = s.habitats.find(h => h.id === v.selected);
   if (sel) drawPanel(ctx, v, L, sel);
+  if (sel && L.releaseBtn) {
+    card(ctx, L.releaseBtn, '#eaf6ff');
+    sprite(ctx, 'dove', L.releaseBtn.x + L.releaseBtn.w / 2, L.releaseBtn.y + L.releaseBtn.h / 2, L.releaseBtn.h * 0.6);
+  }
+  if (L.news && s.news) {
+    const nh = s.habitats.find(h => h.id === s.news!.habId);
+    const na = nh?.animals.find(a => a.id === s.news!.animalId);
+    if (na) {
+      const sp = SPECIES[na.species], nb = L.news;
+      card(ctx, nb, na.rare ? '#fff3b8' : '#ffeef6');
+      sprite(ctx, sp.icon, nb.x + 26, nb.y + nb.h / 2, 26);
+      if (na.rare) sprite(ctx, '✨', nb.x + 40, nb.y + 14, 16);
+      label(ctx, `New ${sp.baby}: ${na.name}`, nb.x + 50, nb.y + nb.h / 2 + 1, 18);
+      sprite(ctx, 'pencil', nb.x + nb.w - 24, nb.y + nb.h / 2, 22);
+    }
+  }
   if (sel && L.nameBtn) {
     const nb = L.nameBtn;
     card(ctx, nb);

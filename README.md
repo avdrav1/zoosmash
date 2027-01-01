@@ -37,15 +37,23 @@ This build covers milestones 1 to 8 of the build prompt, except offline support.
 - Paths, and visitors with wow / thirsty / lost bubbles.
 - Four stores (drinks, ice cream, popcorn, gift shop) and four activities (playground, face painting, carousel, bouncy castle). Between habitats a visitor stops at up to two of them, never the same kind twice, and each stop earns a star. Only a drink quenches thirst; any store shelters visitors from rain.
 - The zoo grows in four steps, at 10, 25, 45, and 70 stars.
-- Babies: two animals that both hold three hearts for 3 minutes have a baby, if there is room.
+- Families. Two grown animals that both hold three hearts fill a family meter; when it is full, young arrive, if the habitat has room (six animals at most).
+  - Each species has its own wait and litter size: meerkats have two or three quickly, an elephant has one after five minutes.
+  - Birds and reptiles lay eggs in a nest, which hatch later and only warm while the habitat has two hearts. Mammals have live young.
+  - A baby gets a name, shown on a "New foal: Biscuit" banner that teaches the word for that species' young. Tap the banner to rename it.
+  - Babies ask for care with a bottle bubble. Tapping the habitat answers it for 2 stars. At most two ask at once across the zoo, and ignoring them costs nothing.
+  - Visitors say "aww" at a habitat with a baby, worth one more star.
+  - One baby in twenty is golden.
+  - A grown animal born in the zoo can be released to the wild from its habitat's panel, for stars (three times as many for a golden one). The two animals the player placed always stay.
+  - The journal tracks three more marks per species: first baby, first release, first golden baby.
 - Journal: a sticker and a fact the first time each species reaches three hearts.
 - Events: an escaped monkey to tap, a rainy day, and a school trip.
 - Sound effects with a mute button.
-- Twenty-four goal cards, the pointing-hand guide, and saving to localStorage (version 1 and 2 saves migrate).
+- Twenty-eight goal cards, the pointing-hand guide, and saving to localStorage (version 1 and 2 saves migrate).
 
 ## Pacing
 
-Every unlock price was fitted with a simulated player, so that something new opens about once a minute and the last unlock (the panda, 8,200 stars) arrives at about 30 minutes.
+Every unlock price was fitted with a simulated player, so that something new opens about once a minute and the last unlock (the panda, 10,100 stars) arrives at about 30 minutes.
 
     npx vite-node scripts/pacing.ts           # report for three kinds of player
     npx vite-node scripts/pacing.ts tune 30   # refit the prices for a 30-minute run
@@ -69,7 +77,8 @@ The simulation measures how long the content lasts, not whether it is fun. Its p
 - In the rain, visitors head for a stand and each one who shelters earns a star. Rain only happens if the zoo has a stand.
 - Catching the monkey earns 2 stars. If it is not caught, it leaves with no penalty.
 - A habitat holds at most two toys; a third replaces the oldest.
-- Babies stay small for 5 minutes.
+- Babies stay small for 5 minutes. Eggs and babies cannot get sick.
+- Any two happy grown animals can have young; the game does not model male and female.
 - The Vet treats every sick or dead animal in the habitat she is sent to.
 - The smash tool replaced the remove tool. Animals in a smashed habitat are sent home unharmed. Cracks mend after 4 seconds, and dragging smashes paths only, so a slip cannot level a habitat.
 - New goal cards are added at the end of the list, because saves store the card's position.

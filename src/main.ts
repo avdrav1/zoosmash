@@ -1,11 +1,11 @@
 // Entry point: game loop, touch input, saving, sound, and the first-minute guide.
 
-import { T, GATE, SPECIES, NAMES } from './data';
+import { T, GATE, SPECIES, NAMES, BABY_NAMES } from './data';
 import type { Biome, FoodId, ItemId, SpeciesId, DecorId, ShopId } from './data';
 import {
   newState, step, exportSave, importSave, habitatAt, canPlaceHabitat, placeHabitat, moveHabitat,
   setPath, placeStand, placeDecor, addAnimal, setFood, refill, addItem, scoop, callVet, smashAt, skipGoal,
-  reachableHabitats, key, bounds, catchMonkey, renameHabitat,
+  reachableHabitats, key, bounds, catchMonkey, renameHabitat, careFor, release, renameAnimal,
 } from './sim';
 import type { State } from './sim';
 import { draw, layout, setDpr, catOf } from './view';
@@ -173,7 +173,9 @@ function uiHit(L: Layout, x: number, y: number): string | null {
     if (inside(L.journal.next, x, y)) return 'next';
     return inside(L.journal.box, x, y) ? 'journal' : 'close'; // a tap outside closes it
   }
+  if (inside(L.releaseBtn, x, y)) return 'release';
   if (inside(L.nameBtn, x, y) && s.habitats.some(h => h.id === v.selected)) return 'name';
+  if (inside(L.news, x, y)) return 'news';
   for (const b of L.tray) if (inside(b, x, y)) return 'tray:' + b.id;
   if (inside(L.trayBox, x, y)) return 'tray';
   for (const b of L.bar) if (inside(b, x, y)) return 'bar:' + b.id;
@@ -192,9 +194,8 @@ function fx(tx: number, ty: number, icon: string): void {
  * button. It is ordinary HTML over the canvas so the device keyboard works.
  * Typing is optional; the dice names a habitat with one finger.
  */
-function openNaming(habId: number): void {
-  const h = s.habitats.find(h => h.id === habId);
-  if (!h || document.getElementById('naming')) return;
+function openNaming(current: string, what: string, pool: string[], save: (name: string) => void): void {
+  if (document.getElementById('naming')) return;
   const ink = '#4a3422';
   const back = document.createElement('div');
   back.id = 'naming';
@@ -206,10 +207,10 @@ function openNaming(habId: number): void {
   const input = document.createElement('input');
   input.type = 'text';
   input.maxLength = T.nameMax;
-  input.value = h.name;
+  input.value = current;
   input.placeholder = 'Name';
   input.autocomplete = 'off';
-  input.setAttribute('aria-label', 'Habitat name');
+  input.setAttribute('aria-label', what);
   input.style.cssText = `font:800 24px ui-rounded,"Arial Rounded MT Bold",system-ui,sans-serif;color:${ink};`
     + `width:min(48vw,250px);height:58px;box-sizing:border-box;padding:0 14px;border:3px solid ${ink};border-radius:14px;`
     + 'background:#fffdf5;outline:none';
@@ -230,9 +231,9 @@ function openNaming(habId: number): void {
     return b;
   };
   const dice = button('dice', 'Random name'), ok = button('✅', 'Save name');
-  const close = (save: boolean): void => {
-    if (save) {
-      renameHabitat(s, habId, input.value);
+  const close = (keep: boolean): void => {
+    if (keep) {
+      save(input.value);
       saveGame();
       sfx('animal');
     }
@@ -240,7 +241,7 @@ function openNaming(habId: number): void {
   };
   dice.onclick = () => {
     let pick = input.value;
-    while (pick === input.value) pick = NAMES[Math.floor(Math.random() * NAMES.length)];
+    while (pick === input.value) pick = pool[Math.floor(Math.random() * pool.length)];
     input.value = pick;
     sfx('tap');
   };
@@ -276,7 +277,17 @@ function uiTap(L: Layout, id: string): void {
       v.resetArmed = 3; // a second tap within three seconds starts a new zoo
     }
   } else if (id === 'name') {
-    if (v.selected != null) openNaming(v.selected);
+    const h = s.habitats.find(h => h.id === v.selected);
+    if (h) openNaming(h.name, 'Habitat name', NAMES, name => renameHabitat(s, h.id, name));
+  } else if (id === 'release') {
+    if (v.selected != null && release(s, v.selected)) saveGame();
+    return;
+  } else if (id === 'news') {
+    // Tapping the "new baby" banner lets the player rename the baby.
+    const n = s.news;
+    const a = n && s.habitats.find(h => h.id === n.habId)?.animals.find(a => a.id === n.animalId);
+    if (n && a) openNaming(a.name ?? '', 'Baby name', BABY_NAMES, name => renameAnimal(s, n.habId, n.animalId, name));
+    s.news = null;
   } else if (id === 'zoomIn' || id === 'zoomOut') {
     zoomTo(v.tile * (id === 'zoomIn' ? 1.3 : 1 / 1.3), v.w / 2, L.barTop / 2);
     return;
@@ -329,6 +340,8 @@ function tapTile(tx: number, ty: number): void {
     } else if (tx === h.x && ty === h.y + 3 && refill(s, h.id)) {
       fx(tx, ty, '💕');
       sound = 'feed';
+    } else if (careFor(s, h.id)) {
+      sound = ''; // the simulation reports the care sound itself
     } else {
       v.selected = v.selected === h.id ? null : h.id;
       sound = 'tap';
@@ -539,7 +552,7 @@ canvas.addEventListener('pointermove', e => {
   }
 });
 
-function release(e: PointerEvent, cancelled: boolean): void {
+function pointerEnd(e: PointerEvent, cancelled: boolean): void {
   touches.delete(e.pointerId);
   if (pinch || swallow) {
     if (touches.size < 2) pinch = null;
@@ -569,8 +582,8 @@ function release(e: PointerEvent, cancelled: boolean): void {
     else tapTile(...tileAt(p.x, p.y));
   }
 }
-canvas.addEventListener('pointerup', e => release(e, false));
-canvas.addEventListener('pointercancel', e => release(e, true));
+canvas.addEventListener('pointerup', e => pointerEnd(e, false));
+canvas.addEventListener('pointercancel', e => pointerEnd(e, true));
 canvas.addEventListener('contextmenu', e => e.preventDefault());
 
 // -------------------------------------------------------------------- loop
@@ -634,7 +647,7 @@ setInterval(saveGame, 10000);
 // A small handle for smoke tests.
 (window as unknown as { __zoo: unknown }).__zoo = {
   get state() { return s; }, view: v, layout: () => layout(s, v),
-  sim: { placeHabitat, addAnimal, setFood, addItem, placeStand, placeDecor, setPath, callVet, step },
+  sim: { placeHabitat, addAnimal, setFood, addItem, placeStand, placeDecor, setPath, callVet, step, release, careFor },
 };
 
 resize();

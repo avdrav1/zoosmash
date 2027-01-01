@@ -132,6 +132,10 @@ export function run(bot: Bot, minutes: number) {
           continue;
         }
       }
+      const asking = s.habitats.find(h => h.animals.some(a => (a.want ?? 0) > 0));
+      if (asking) { sim.careFor(s, asking.id); act(); continue; }
+      const ready = s.habitats.find(h => sim.releasable(s, h));
+      if (ready) { sim.release(s, ready.id); act(); continue; }
       break; // nothing left to do right now
     }
     if (!acted && budget >= 1) {

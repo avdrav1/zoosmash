@@ -1272,3 +1272,61 @@ Object.assign(ART, {
     line(g, '#fff', 4.5, -12, 0, 12, 0);
   },
 });
+
+// ------------------------------------------------------------ families
+
+Object.assign(ART, {
+  nest: (g: G) => {
+    shape(g, '#a8703a', [E(0, 10, 36, 18)]);
+    fill(g, '#6f4520', E(0, 6, 26, 10));
+    for (const [x1, y1, x2, y2] of [[-30, 8, -12, 20], [-8, 22, 14, 24], [30, 8, 14, 20], [-22, 18, -2, 14]]) line(g, '#d9a164', 2.5, x1, y1, x2, y2);
+  },
+  bottle: (g: G) => {
+    g.rotate(0.5);
+    shape(g, '#f6c9a0', [R(-6, -40, 12, 12, 5)], 4);
+    shape(g, '#ff9ec4', [R(-11, -30, 22, 9, 3)], 4);
+    shape(g, '#fff', [R(-14, -22, 28, 56, 10)]);
+    fill(g, '#fdf1c7', R(-11, -2, 22, 33, 8));
+    for (const y of [-10, 2, 14]) line(g, '#9aa0aa', 2, -13, y, -5, y);
+  },
+  aww: (g: G) => {
+    face(g, '#ffd23f');
+    for (const x of [-14, 14]) {
+      g.save();
+      g.translate(x, -8);
+      g.scale(0.26, 0.26);
+      shape(g, '#f0485a', [heartPath()], 10);
+      g.restore();
+    }
+    g.strokeStyle = INK;
+    g.lineWidth = 4;
+    g.lineCap = 'round';
+    g.beginPath();
+    g.arc(0, 6, 14, 0.15 * Math.PI, 0.85 * Math.PI);
+    g.stroke();
+    blush(g, -22, 8);
+    blush(g, 22, 8);
+  },
+  dove: (g: G) => {
+    shape(g, '#fff', [P(-34, 10, -46, 2, -44, 16)], 4);
+    shape(g, '#fff', [E(-4, 6, 30, 14), E(26, -4, 12, 11)]);
+    shape(g, '#e9edf5', [g2 => {
+      g2.moveTo(-14, 2);
+      g2.quadraticCurveTo(-26, -40, 14, -34);
+      g2.quadraticCurveTo(0, -20, 8, 2);
+      g2.closePath();
+    }]);
+    shape(g, '#ff9f1c', [P(36, -5, 46, -1, 36, 2)], 3);
+    fill(g, '#2a1d14', E(29, -7, 2.2, 2.2));
+    twoTone(g, '#7ccf5a', 5, 2.5, () => {
+      g.moveTo(44, 0);
+      g.quadraticCurveTo(54, 6, 50, 18);
+    });
+  },
+  gem: (g: G) => {
+    shape(g, '#ffd23f', [P(-26, -10, -12, -28, 12, -28, 26, -10, 0, 30)]);
+    fill(g, '#fff0a8', P(-12, -28, 12, -28, 0, -10));
+    fill(g, '#f2a900', P(-26, -10, 0, -10, 0, 30));
+    line(g, INK, 2, -26, -10, 26, -10);
+  },
+});
