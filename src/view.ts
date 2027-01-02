@@ -278,7 +278,7 @@ export function layout(s: State, v: View): Layout {
   const skip: Btn | null = s.goal < GOALS.length
     ? { id: 'skip', icon: '⏭️', x: goal.x + goal.w - b48 - 6, y: goal.y + 6, w: b48, h: b48 }
     : null;
-  // Journal, sound, and zoom: a 2 x 2 block under the stars on a big screen,
+  // Menu, journal, sound, and zoom. Journal, sound, and zoom are a 2 x 2 block under the stars on a big screen,
   // one row beside the stars on a short screen, one row of their own on a narrow one.
   const row2 = narrow && !flat;
   const row2Y = goal.y + goal.h + 8;
@@ -289,7 +289,11 @@ export function layout(s: State, v: View): Layout {
     const icon = id === 'sound' ? (s.muted ? 'mute' : 'sound') : id;
     if (flat) return { id, icon, x: star.x + star.w + 8 + i * (sb + sg), y: 8, w: sb, h: sb };
     if (narrow) return { id, icon, x: 8 + i * (sb + sg), y: row2Y, w: sb, h: sb };
-    return { id, icon, x: 8 + (i % 2) * (b48 + 8), y: star.y + star.h + 8 + Math.floor(i / 2) * (b48 + 8), w: b48, h: b48 };
+    // On a big screen the menu sits beside the stars, and the other four keep
+    // their 2 x 2 block under them, with the two zoom buttons side by side.
+    if (id === 'menu') return { id, icon, x: star.x + star.w + 8, y: star.y, w: b48, h: b48 };
+    const k = i - 1;
+    return { id, icon, x: 8 + (k % 2) * (b48 + 8), y: star.y + star.h + 8 + Math.floor(k / 2) * (b48 + 8), w: b48, h: b48 };
   });
   const event: Box | null = !s.event ? null
     : row2 ? { x: zoomOut.x + sb + 8, y: row2Y, w: v.w - (zoomOut.x + sb + 16), h: sb }
