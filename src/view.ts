@@ -388,6 +388,35 @@ export function animalAt(s: State, h: Habitat, x: number, y: number): Animal | u
   return best;
 }
 
+/**
+ * The name sign on a habitat's front fence. Drawn in its own pass, after every habitat,
+ * so a neighbour's ground and fence never cover it.
+ */
+function drawSign(ctx: CanvasRenderingContext2D, v: View, h: Habitat, ghost = false): void {
+  if (!h.name) return;
+  const t = v.tile;
+  const hx = ghost && v.drag ? v.drag.x : h.x;
+  const hy = ghost && v.drag ? v.drag.y : h.y;
+  const x = v.camX + hx * t, y = v.camY + hy * t, w = T.habSize * t;
+  setFont(ctx, t * 0.27);
+  const sw = Math.min(w - t * 0.7, ctx.measureText(h.name).width + t * 0.5), sh = t * 0.44;
+  // It sits just inside the front fence, clear of the hearts of a habitat below.
+  const sx = x + (w - sw) / 2, sy = y + w - sh * 0.95;
+  rr(ctx, sx, sy + 3, sw, sh, sh * 0.3);
+  ctx.fillStyle = 'rgba(60,40,20,0.35)';
+  ctx.fill();
+  rr(ctx, sx, sy, sw, sh, sh * 0.3);
+  ctx.fillStyle = '#fff3d6';
+  ctx.fill();
+  ctx.lineWidth = 2.5;
+  ctx.strokeStyle = INK;
+  ctx.stroke();
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillStyle = INK;
+  ctx.fillText(h.name, x + w / 2, sy + sh / 2 + 1, sw - t * 0.24);
+}
+
 function drawHabitat(ctx: CanvasRenderingContext2D, s: State, v: View, h: Habitat, ghost = false): void {
   const t = v.tile;
   const hx = ghost && v.drag ? v.drag.x : h.x;
@@ -563,26 +592,6 @@ function drawHabitat(ctx: CanvasRenderingContext2D, s: State, v: View, h: Habita
     }
     // A sparkle shows that a decoration nearby is adding to this habitat's wows.
     if (boosted(s, h)) sprite(ctx, '✨', x + w / 2 + t * 0.85, y + t * 0.32, t * 0.36);
-  }
-
-  // Name sign on the front fence.
-  if (h.name) {
-    setFont(ctx, t * 0.24);
-    const sw = Math.min(w - t * 0.9, ctx.measureText(h.name).width + t * 0.4), sh = t * 0.4;
-    const sx2 = x + (w - sw) / 2, sy2 = y + w - sh * 0.62;
-    rr(ctx, sx2, sy2 + 3, sw, sh, sh * 0.3);
-    ctx.fillStyle = 'rgba(60,40,20,0.3)';
-    ctx.fill();
-    rr(ctx, sx2, sy2, sw, sh, sh * 0.3);
-    ctx.fillStyle = '#f3d9a8';
-    ctx.fill();
-    ctx.lineWidth = 2.5;
-    ctx.strokeStyle = INK;
-    ctx.stroke();
-    ctx.textAlign = 'center';
-    ctx.textBaseline = 'middle';
-    ctx.fillStyle = INK;
-    ctx.fillText(h.name, x + w / 2, sy2 + sh / 2 + 1, sw - t * 0.2);
   }
 
   // Cracks from the wrecking ball.
@@ -841,6 +850,7 @@ export function draw(ctx: CanvasRenderingContext2D, s: State, v: View, L: Layout
   }
 
   for (const h of s.habitats) if (!v.drag || v.drag.habId !== h.id) drawHabitat(ctx, s, wv, h);
+  for (const h of s.habitats) if (!v.drag || v.drag.habId !== h.id) drawSign(ctx, wv, h);
 
   // Visitors with thought bubbles.
   const bubble = (px: number, py: number, icon: string): void => {
@@ -902,6 +912,7 @@ export function draw(ctx: CanvasRenderingContext2D, s: State, v: View, L: Layout
     if (h) {
       ctx.globalAlpha = 0.75;
       drawHabitat(ctx, s, wv, h, true);
+      drawSign(ctx, wv, h, true);
       ctx.globalAlpha = 1;
       ctx.fillStyle = v.drag.ok ? 'rgba(46,158,68,0.25)' : 'rgba(217,83,79,0.4)';
       ctx.fillRect(ox + v.drag.x * t, oy + v.drag.y * t, T.habSize * t, T.habSize * t);
