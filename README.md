@@ -31,6 +31,7 @@ This build covers milestones 1 to 8 of the build prompt, except offline support.
 - Zookeepers arrive as the zoo grows and stay for good. A poop scooper comes for every three habitats (up to four), and a bowl filler for every six (up to three). Feeders only top up a bowl whose food the player has already chosen.
 - Zoom: pinch with two fingers, scroll with a mouse or trackpad, or use the plus and minus buttons. Zoom keeps the spot under the fingers in place. It goes out until the whole zoo fits and in to 1.75 times normal, and zooms out to show new land when a plot unlocks.
 - Phone layouts. Upright, the build bar wraps onto two rows of large buttons and the small buttons get their own row. On its side, the small buttons sit beside the star count and the habitat panel shares a row with its name tag. The journal shows as many readable cards as fit and pages through the rest.
+- Animal names. Every animal gets a name when it arrives or is born, with no repeats inside a habitat. Tap a habitat to see name tags on its animals, then tap a tag to rename that animal. Animals in older saves are given names on load.
 - Six decorations. One within two tiles of a habitat adds a star to each of its wows.
 - The star card shows what unlocks next, with a bar that fills as stars come in.
 - Three needs per animal, hearts, food bowls, poop, sickness, death, and the Vet.

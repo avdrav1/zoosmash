@@ -1,6 +1,6 @@
 // Entry point: game loop, touch input, saving, sound, and the first-minute guide.
 
-import { T, GATE, SPECIES, NAMES, BABY_NAMES } from './data';
+import { T, GATE, SPECIES, NAMES, ANIMAL_NAMES } from './data';
 import type { Biome, FoodId, ItemId, SpeciesId, DecorId, ShopId } from './data';
 import {
   newState, step, exportSave, importSave, habitatAt, canPlaceHabitat, placeHabitat, moveHabitat,
@@ -8,7 +8,7 @@ import {
   reachableHabitats, key, bounds, catchMonkey, renameHabitat, careFor, release, renameAnimal,
 } from './sim';
 import type { State } from './sim';
-import { draw, layout, setDpr, catOf } from './view';
+import { draw, layout, setDpr, catOf, animalAt } from './view';
 import type { View, Layout, Box } from './view';
 import { play, unlockAudio } from './audio';
 import { ART } from './art';
@@ -286,7 +286,7 @@ function uiTap(L: Layout, id: string): void {
     // Tapping the "new baby" banner lets the player rename the baby.
     const n = s.news;
     const a = n && s.habitats.find(h => h.id === n.habId)?.animals.find(a => a.id === n.animalId);
-    if (n && a) openNaming(a.name ?? '', 'Baby name', BABY_NAMES, name => renameAnimal(s, n.habId, n.animalId, name));
+    if (n && a) openNaming(a.name ?? '', 'Baby name', ANIMAL_NAMES, name => renameAnimal(s, n.habId, n.animalId, name));
     s.news = null;
   } else if (id === 'zoomIn' || id === 'zoomOut') {
     zoomTo(v.tile * (id === 'zoomIn' ? 1.3 : 1 / 1.3), v.w / 2, L.barTop / 2);
@@ -326,7 +326,8 @@ function uiTap(L: Layout, id: string): void {
   saveGame();
 }
 
-function tapTile(tx: number, ty: number): void {
+/** Handles a tap on the map. (px, py) is the exact spot in tiles, for tapping an animal. */
+function tapTile(tx: number, ty: number, px = tx, py = ty): void {
   const h = habitatAt(s, tx, ty);
   const [kind, arg] = v.tool.split(':');
   let ok = true;
@@ -343,7 +344,10 @@ function tapTile(tx: number, ty: number): void {
     } else if (careFor(s, h.id)) {
       sound = ''; // the simulation reports the care sound itself
     } else {
-      v.selected = v.selected === h.id ? null : h.id;
+      // In a selected habitat the animals wear name tags; a tap on one renames it.
+      const who = v.selected === h.id ? animalAt(s, h, px, py) : undefined;
+      if (who) openNaming(who.name ?? '', 'Animal name', ANIMAL_NAMES, name => renameAnimal(s, h.id, who.id, name));
+      else v.selected = v.selected === h.id ? null : h.id;
       sound = 'tap';
     }
   } else if (kind === 'hab') {
@@ -579,7 +583,7 @@ function pointerEnd(e: PointerEvent, cancelled: boolean): void {
     // The monkey can be caught with any tool in hand.
     const fxTile = (p.x - v.camX) / v.tile - 0.5, fyTile = (p.y - v.camY) / v.tile - 0.5;
     if (catchMonkey(s, fxTile, fyTile)) saveGame();
-    else tapTile(...tileAt(p.x, p.y));
+    else tapTile(...tileAt(p.x, p.y), fxTile, fyTile);
   }
 }
 canvas.addEventListener('pointerup', e => pointerEnd(e, false));

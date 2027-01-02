@@ -3,7 +3,7 @@
 import { T, GATE, BIOMES, SPECIES, FOODS, ITEMS, GOALS, DECOR, SHOPS } from './data';
 import type { FoodId, ItemId, SpeciesId, DecorId, ShopId } from './data';
 import { hearts, needs, goalProgress, walkable, habitatAt, standAt, decorAt, boosted, bounds, isBaby, nextUnlock, releasable } from './sim';
-import type { State, Habitat } from './sim';
+import type { State, Habitat, Animal } from './sim';
 import { ART, INK } from './art';
 import { FACTS } from './facts';
 
@@ -351,6 +351,43 @@ export function layout(s: State, v: View): Layout {
 
 // ------------------------------------------------------------------ draw
 
+/**
+ * Where an animal is standing right now, as an offset in tiles from its
+ * habitat's top-left tile center. Drawing and tapping both use this, so a tap
+ * lands on the animal the player sees.
+ */
+export function animalSpot(s: State, h: Habitat, a: Animal, i: number): {
+  x: number; y: number; hop: number; flip: boolean; kind: 'dead' | 'sick' | 'hide' | 'walk';
+} {
+  if (a.status === 'dead') return { x: 0.75 + i * 0.7, y: 2.1, hop: 0, flip: false, kind: 'dead' };
+  if (a.status === 'sick') return { x: 0.75 + i * 0.7, y: 2.1, hop: 0, flip: false, kind: 'sick' };
+  if (hearts(h, a) === 0) return { x: 2.35 - i * 0.2, y: 0.3 + i * 0.1, hop: 0, flip: false, kind: 'hide' };
+  const ph = s.time * 0.25 + a.id * 2.1;
+  return {
+    x: 0.7 + 1.6 * (0.5 + 0.5 * Math.sin(ph)),
+    y: 0.95 + 1.4 * (0.5 + 0.5 * Math.sin(s.time * 0.19 + a.id * 1.3 + 1)),
+    hop: Math.abs(Math.sin(s.time * 3 + a.id)) * 0.05,
+    flip: Math.cos(ph) < 0,
+    kind: 'walk',
+  };
+}
+
+/** The named animal nearest a point in a habitat, if the point is on it or its name tag. */
+export function animalAt(s: State, h: Habitat, x: number, y: number): Animal | undefined {
+  let best: Animal | undefined, bestD = 0.62;
+  h.animals.forEach((a, i) => {
+    if (a.egg != null) return;
+    const p = animalSpot(s, h, a, i);
+    // The tag hangs below the animal, so the target reaches a little lower than it does higher.
+    const d = Math.hypot(x - (h.x + p.x), (y - (h.y + p.y + 0.15)) * 0.8);
+    if (d < bestD) {
+      best = a;
+      bestD = d;
+    }
+  });
+  return best;
+}
+
 function drawHabitat(ctx: CanvasRenderingContext2D, s: State, v: View, h: Habitat, ghost = false): void {
   const t = v.tile;
   const hx = ghost && v.drag ? v.drag.x : h.x;
@@ -426,12 +463,15 @@ function drawHabitat(ctx: CanvasRenderingContext2D, s: State, v: View, h: Habita
   for (const p of h.poops) sprite(ctx, '💩', ...at(p.x, p.y), t * 0.42);
 
   // Animals. Babies are drawn smaller; eggs wait in nests along the side.
+  // Names show for babies always, and for every animal while its habitat is
+  // selected, as tags the player can tap to rename.
+  const picked = v.selected === h.id;
+  const tags: [string, number, number][] = [];
   let nests = 0;
   h.animals.forEach((a, i) => {
     const icon = SPECIES[a.species].icon;
     const young = isBaby(s, a);
     const k = young ? 0.6 : 1;
-    const hrt = hearts(h, a);
     if (a.egg != null) {
       const [ex, ey] = at(3.02, 1.25 + nests++ * 0.5);
       sprite(ctx, 'nest', ex, ey + t * 0.08, t * 0.46);
@@ -439,47 +479,37 @@ function drawHabitat(ctx: CanvasRenderingContext2D, s: State, v: View, h: Habita
       sprite(ctx, '🥚', ex, ey - t * 0.06, t * 0.28, 1, a.egg < 15 ? Math.sin(s.time * 14) * 0.25 : 0);
       return;
     }
-    if (a.status === 'dead') {
-      const [ax, ay] = at(0.75 + i * 0.7, 2.1);
+    const spot = animalSpot(s, h, a, i);
+    const [ax, ay0] = at(spot.x, spot.y);
+    const ay = ay0 - spot.hop * t;
+    let tagY = ay0 + t * 0.34; // where the name tag goes
+    if (spot.kind === 'dead') {
       sprite(ctx, icon, ax, ay + t * 0.15, t * 0.8 * k, 0.6, Math.PI / 2);
       sprite(ctx, '😇', ax, ay - t * 0.45, t * 0.42);
-    } else if (a.status === 'sick') {
-      const [ax, ay] = at(0.75 + i * 0.7, 2.1);
+      tagY = ay0 + t * 0.46;
+    } else if (spot.kind === 'sick') {
       shadow(ctx, ax, ay + t * 0.36, t * 0.3 * k);
       sprite(ctx, icon, ax, ay, t * 0.8 * k);
       sprite(ctx, '🤢', ax + t * 0.36, ay - t * 0.42, t * 0.36);
-    } else if (hrt === 0) {
-      const [ax, ay] = at(2.35 - i * 0.2, 0.3 + i * 0.1); // hiding by the shelter
-      sprite(ctx, icon, ax, ay, t * 0.55 * k, 0.5);
+      tagY = ay0 + t * 0.46;
+    } else if (spot.kind === 'hide') {
+      sprite(ctx, icon, ax, ay, t * 0.55 * k, 0.5); // hiding by the shelter
+      tagY = ay0 + t * 0.3;
     } else {
-      const ph = s.time * 0.25 + a.id * 2.1;
-      const px = 0.7 + 1.6 * (0.5 + 0.5 * Math.sin(ph));
-      const py = 0.95 + 1.4 * (0.5 + 0.5 * Math.sin(s.time * 0.19 + a.id * 1.3 + 1));
-      const hop = Math.abs(Math.sin(s.time * 3 + a.id)) * t * 0.05;
-      const ax = x + (px + 0.5) * t, ay = y + (py + 0.5) * t;
-      shadow(ctx, ax, ay + t * 0.36 * k, t * 0.3 * k);
+      shadow(ctx, ax, ay0 + t * 0.36 * k, t * 0.3 * k);
       if (a.rare) {
         // A golden animal glows.
         ctx.fillStyle = 'rgba(255,210,63,0.55)';
         ctx.beginPath();
-        ctx.arc(ax, ay - hop, t * 0.42 * k, 0, Math.PI * 2);
+        ctx.arc(ax, ay, t * 0.42 * k, 0, Math.PI * 2);
         ctx.fill();
       }
-      sprite(ctx, icon, ax, ay - hop, t * 0.88 * k, 1, 0, Math.cos(ph) < 0);
-      if (a.rare) sprite(ctx, '✨', ax + t * 0.32 * k, ay - hop - t * 0.34 * k, t * 0.3);
-      if (young && a.name) {
-        setFont(ctx, t * 0.17);
-        ctx.textAlign = 'center';
-        ctx.textBaseline = 'middle';
-        ctx.lineWidth = 3;
-        ctx.strokeStyle = 'rgba(255,255,255,0.85)';
-        ctx.strokeText(a.name, ax, ay + t * 0.34);
-        ctx.fillStyle = INK;
-        ctx.fillText(a.name, ax, ay + t * 0.34);
-      }
+      sprite(ctx, icon, ax, ay, t * 0.88 * k, 1, 0, spot.flip);
+      if (a.rare) sprite(ctx, '✨', ax + t * 0.32 * k, ay - t * 0.34 * k, t * 0.3);
+      tagY = ay0 + t * (young ? 0.34 : 0.5);
       if ((a.want ?? 0) > 0) {
         // A baby asking for care.
-        const bx = ax + t * 0.28, by = ay - hop - t * 0.42;
+        const bx = ax + t * 0.28, by = ay - t * 0.42;
         ctx.fillStyle = '#fff';
         ctx.strokeStyle = INK;
         ctx.lineWidth = 2;
@@ -490,7 +520,30 @@ function drawHabitat(ctx: CanvasRenderingContext2D, s: State, v: View, h: Habita
         sprite(ctx, 'bottle', bx, by, t * 0.3);
       }
     }
+    if (a.name && (picked || young)) tags.push([a.name, ax, tagY]);
   });
+  // Name tags go on last, so one animal never hides another's name.
+  for (const [name, ax, tagY] of tags) {
+    setFont(ctx, t * (picked ? 0.19 : 0.17));
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    if (picked) {
+      // A pill behind the name marks it as something to tap.
+      const tw = ctx.measureText(name).width + t * 0.2, th = t * 0.27;
+      rr(ctx, ax - tw / 2, tagY - th / 2, tw, th, th / 2);
+      ctx.fillStyle = '#fff9ea';
+      ctx.fill();
+      ctx.lineWidth = 1.5;
+      ctx.strokeStyle = INK;
+      ctx.stroke();
+    } else {
+      ctx.lineWidth = 3;
+      ctx.strokeStyle = 'rgba(255,255,255,0.85)';
+      ctx.strokeText(name, ax, tagY);
+    }
+    ctx.fillStyle = INK;
+    ctx.fillText(name, ax, tagY + 0.5);
+  }
 
   // Hearts along the top edge.
   if (h.animals.length) {

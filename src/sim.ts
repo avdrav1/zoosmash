@@ -1,7 +1,7 @@
 // The simulation: all game state and rules. Nothing here touches the canvas.
 // Time advances only through step(), in fixed steps of T.step seconds.
 
-import { T, GATE, SPECIES, FOODS, ITEMS, GOALS, BIOMES, PLOTS, DECOR, SHOPS, BABY_NAMES } from './data';
+import { T, GATE, SPECIES, FOODS, ITEMS, GOALS, BIOMES, PLOTS, DECOR, SHOPS, ANIMAL_NAMES } from './data';
 import type { Biome, FoodId, ItemId, SpeciesId, DecorId, ShopId } from './data';
 
 export interface Animal {
@@ -13,7 +13,7 @@ export interface Animal {
   boost: number; // seconds left of the post-Vet one-heart floor
   born?: number; // game time of birth, for animals born in the zoo
   egg?: number; // seconds left to hatch; set only while this is an egg
-  name?: string; // given at birth; the player can change it
+  name?: string; // given on arrival or at birth; the player can change it. Eggs have none yet
   rare?: boolean; // a golden animal
   careT?: number; // seconds until a baby next asks for care
   want?: number; // seconds left on a baby's current request
@@ -348,7 +348,7 @@ export function addAnimal(s: State, habId: number, species: SpeciesId): boolean 
   if (!h || !unlocked(s, SPECIES[species].unlock)) return false;
   if (h.animals.length >= T.habMax) return false;
   if (h.animals.length && h.animals[0].species !== species) return false;
-  h.animals.push({ id: s.nextId++, species, status: 'ok', zero: 0, sick: 0, boost: 0 });
+  h.animals.push({ id: s.nextId++, species, status: 'ok', zero: 0, sick: 0, boost: 0, name: pickName(s, h) });
   return true;
 }
 
@@ -832,11 +832,19 @@ function stepEvent(s: State, dt: number): void {
 /** Babies asking for care right now, across the zoo. Recounted at the start of every step. */
 let asking = 0;
 
+/** A name from the list, avoiding ones already used in the same habitat where it can. */
+function pickName(s: State, h: Habitat): string {
+  const used = new Set(h.animals.map(a => a.name));
+  const free = ANIMAL_NAMES.filter(n => !used.has(n));
+  const pool = free.length ? free : ANIMAL_NAMES;
+  return pool[Math.floor(rnd(s) * pool.length)];
+}
+
 /** Turns an egg or a newborn into a named baby and announces it. */
 function welcome(s: State, h: Habitat, a: Animal): void {
   delete a.egg;
   a.born = s.time;
-  a.name = BABY_NAMES[Math.floor(rnd(s) * BABY_NAMES.length)];
+  a.name = pickName(s, h);
   if (rnd(s) < T.rareChance) {
     a.rare = true;
     if (!s.rares.includes(a.species)) s.rares.push(a.species);
@@ -1020,6 +1028,8 @@ export function importSave(raw: string): State | null {
       if ((p.goal as string) === 'stand') p.goal = 'shop';
     }
     for (const h of s.habitats) {
+      // Animals from before every animal had a name get one now.
+      for (const a of h.animals) if (!a.name && a.egg == null) a.name = ANIMAL_NAMES[a.id % ANIMAL_NAMES.length];
       h.loveT = h.loveT ?? 0;
       h.hits = h.hits ?? 0;
       h.name = h.name ?? '';

@@ -558,7 +558,10 @@ describe('save migration', () => {
     old.version = 1;
     for (const k of ['journal', 'event', 'eventT', 'events', 'seenStars', 'muted', 'decor', 'staff', 'babies', 'released', 'rares', 'babyCount', 'releaseCount', 'news']) delete old.state[k];
     old.state.keeper = { x: 14, y: 29, habId: 0, px: 0, py: 0, wait: 0 };
-    for (const h of old.state.habitats) for (const k of ['loveT', 'hits', 'hitT', 'name']) delete h[k];
+    for (const h of old.state.habitats) {
+      for (const k of ['loveT', 'hits', 'hitT', 'name']) delete h[k];
+      for (const a of h.animals) delete a.name;
+    }
     old.state.stands = [{ id: 900, x: 10, y: 28 }];
     for (const p of old.state.visitors) for (const k of ['stops', 'fresh', 'wows']) delete p[k];
     const loaded = importSave(JSON.stringify(old))!;
@@ -571,6 +574,7 @@ describe('save migration', () => {
     expect('keeper' in loaded).toBe(false);
     expect(loaded.habitats[0].hits).toBe(0);
     expect(loaded.habitats[0].name).toBe('');
+    expect(loaded.habitats[0].animals.every(a => !!a.name)).toBe(true);
     expect(loaded.stands[0].kind).toBe('drink');
     expect(loaded.visitors.every(p => Array.isArray(p.stops))).toBe(true);
     expect(loaded.stars).toBe(s.stars);
@@ -900,5 +904,25 @@ describe('care requests', () => {
     }
     expect(babies).toBeGreaterThan(6);
     expect(most).toBe(T.careAtOnce);
+  });
+});
+
+describe('animal names', () => {
+  it('names every animal on arrival, without repeats in a habitat', () => {
+    const s = newState(4);
+    const id = placeHabitat(s, 13, 22, 'grass');
+    for (let i = 0; i < T.habMax; i++) addAnimal(s, id, 'zebra');
+    const names = s.habitats[0].animals.map(a => a.name);
+    expect(names.every(n => !!n)).toBe(true);
+    expect(new Set(names).size).toBe(T.habMax);
+  });
+
+  it('lets the player rename any animal, and keeps the name through a save', () => {
+    const { s, id, h } = zebraZoo();
+    const a = h.animals[0];
+    expect(renameAnimal(s, id, a.id, 'Captain Stripes')).toBe(true);
+    expect(a.name).toBe('Captain Stripe'); // cut to fit, like habitat names
+    expect(importSave(exportSave(s))!.habitats[0].animals[0].name).toBe('Captain Stripe');
+    expect(renameAnimal(s, id, 99999, 'Nobody')).toBe(false);
   });
 });

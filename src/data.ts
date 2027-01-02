@@ -113,10 +113,12 @@ export const NAMES = [
   'Banana Bend', 'The Den', 'Nap Nook', 'Tumble Yard', 'Bubble Cove', 'Star Meadow',
 ];
 
-/** Names for babies born in the zoo. The player can change any of them. */
-export const BABY_NAMES = [
+/** Names given to animals as they arrive or are born. The player can change any of them. */
+export const ANIMAL_NAMES = [
   'Biscuit', 'Pebble', 'Mango', 'Noodle', 'Pickle', 'Sunny', 'Waffle', 'Bean', 'Peanut', 'Clover', 'Ziggy', 'Pumpkin',
   'Olive', 'Sprout', 'Maple', 'Dot', 'Cocoa', 'Tater', 'Juno', 'Bubbles', 'Fig', 'Pip', 'Honey', 'Moose', 'Kiwi', 'Nugget',
+  'Pepper', 'Mochi', 'Acorn', 'Button', 'Comet', 'Daisy', 'Echo', 'Fern', 'Ginger', 'Hazel', 'Indy', 'Jelly', 'Koko',
+  'Lemon', 'Milo', 'Nova', 'Oreo', 'Poppy', 'Quill', 'Rolo', 'Scout', 'Toffee', 'Willow', 'Yoyo', 'Zuzu', 'Basil',
 ];
 
 /** The entrance gate. It counts as a path tile and cannot be built on. */
