@@ -36,7 +36,7 @@ This build covers milestones 1 to 8 of the build prompt, except offline support.
 - The star card shows what unlocks next, with a bar that fills as stars come in.
 - Three needs per animal, hearts, food bowls, poop, sickness, death, and the Vet.
 - Paths, and visitors with wow / thirsty / lost bubbles.
-- Four stores (drinks, ice cream, popcorn, gift shop) and four activities (playground, face painting, carousel, bouncy castle). Between habitats a visitor stops at up to two of them, never the same kind twice, and each stop earns a star. Only a drink quenches thirst; any store shelters visitors from rain.
+- Four stores (drinks, ice cream, popcorn, gift shop) and four activities (playground, face painting, carousel, bouncy castle). Between habitats a visitor stops at up to two of them, never the same kind twice, and each stop earns a star. Only a drink quenches thirst.
 - The zoo grows in four steps, at 10, 25, 45, and 70 stars.
 - Families. Two grown animals that both hold three hearts fill a family meter; when it is full, young arrive, if the habitat has room (six animals at most).
   - Each species has its own wait and litter size: meerkats have two or three quickly, an elephant has one after five minutes.
@@ -54,7 +54,7 @@ This build covers milestones 1 to 8 of the build prompt, except offline support.
 
 ## Pacing
 
-Every unlock price was fitted with a simulated player, so that something new opens about once a minute and the last unlock (the panda, 10,100 stars) arrives at about 30 minutes.
+Every unlock price was fitted with a simulated player, so that something new opens about once a minute and the last unlock (the panda, 9,000 stars) arrives at about 30 minutes.
 
     npx vite-node scripts/pacing.ts           # report for three kinds of player
     npx vite-node scripts/pacing.ts tune 30   # refit the prices for a 30-minute run
@@ -75,7 +75,7 @@ The simulation measures how long the content lasts, not whether it is fun. Its p
 - The drink stand is unlocked from the start.
 - A visitor picks the next store or activity at random, so one across the zoo gets used as much as one by the gate.
 - A visitor who drinks at a stand can be wowed a second time by each habitat.
-- In the rain, visitors head for a stand and each one who shelters earns a star. Rain only happens if the zoo has a stand.
+- Rain washes the zoo out. Every visitor hurries to the gate, and no new ones arrive until it stops, 30 seconds later. Animals, keepers, and babies carry on.
 - Catching the monkey earns 2 stars. If it is not caught, it leaves with no penalty.
 - A habitat holds at most two toys; a third replaces the oldest.
 - Babies stay small for 5 minutes. Eggs and babies cannot get sick.

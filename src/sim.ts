@@ -554,11 +554,11 @@ function goToShop(s: State, v: Visitor, want: (kind: ShopId) => boolean): boolea
 }
 
 function choose(s: State, v: Visitor): void {
-  const rain = s.event?.kind === 'rain';
-  if (!v.drank && (rain || v.age >= T.thirstyAt)) {
-    // Thirst needs a drink. Rain sends visitors under the awning of any store.
-    setBubble(v, rain ? '☔' : '🥤');
-    if (goToShop(s, v, k => (rain ? SHOPS[k].need !== 'fun' : SHOPS[k].need === 'drink'))) return;
+  if (s.event?.kind === 'rain') return leave(s, v); // nobody stays out in the rain
+  if (!v.drank && v.age >= T.thirstyAt) {
+    // Thirst needs a drink.
+    setBubble(v, '🥤');
+    if (goToShop(s, v, k => SHOPS[k].need === 'drink')) return;
     return leave(s, v);
   }
   if (v.age >= T.maxAge) return leave(s, v);
@@ -600,15 +600,9 @@ function arrive(s: State, v: Visitor): void {
     const shop = SHOPS[st.kind];
     v.mode = 'drink';
     v.wait = shop.secs;
-    if (shop.need === 'drink' || !v.drank && (s.event?.kind === 'rain' || v.age >= T.thirstyAt)) {
-      // Here for a drink, or sheltering from the rain.
+    if (shop.need === 'drink') {
       v.drank = true;
-      v.seen = []; // a rest refreshes the visitor for a second round of wows
-      if (s.event?.kind === 'rain') {
-        setBubble(v, '🤩');
-        s.wows++;
-        star(s, v, 'wow');
-      }
+      v.seen = []; // a drink refreshes the visitor for a second round of wows
     } else {
       // A treat or an activity: one star, once per kind for each visitor.
       v.stops.push(st.kind);
@@ -665,7 +659,8 @@ function stepVisitor(s: State, v: Visitor, dt: number): void {
     if (!v.route.length) return arrive(s, v);
     const [nx, ny] = v.route[0];
     if (!walkable(s, nx, ny)) return leave(s, v); // the path ahead was removed
-    const dx = nx - v.x, dy = ny - v.y, d = Math.hypot(dx, dy), m = T.visitorSpeed * dt;
+    const hurry = s.event?.kind === 'rain' ? T.rainRun : 1;
+    const dx = nx - v.x, dy = ny - v.y, d = Math.hypot(dx, dy), m = T.visitorSpeed * hurry * dt;
     if (d <= m) {
       v.x = nx;
       v.y = ny;
@@ -796,13 +791,20 @@ const THRESHOLDS = [...Object.values(SPECIES), ...Object.values(SHOPS), ...Objec
   .concat(PLOTS.map(p => p.stars)).filter(n => n > 0);
 
 function startEvent(s: State): void {
-  const kinds: ZooEvent['kind'][] = ['monkey', 'trip'];
-  if (s.stands.some(st => SHOPS[st.kind].need !== 'fun')) kinds.push('rain'); // rain needs a store to shelter in
+  const kinds: ZooEvent['kind'][] = ['monkey', 'trip', 'rain'];
   const kind = kinds[Math.floor(rnd(s) * kinds.length)];
   const total = kind === 'monkey' ? T.monkeySecs : kind === 'rain' ? T.rainSecs : T.tripSecs;
   s.event = { kind, left: total, total, x: GATE.x, y: GATE.y - 1, tx: GATE.x, ty: GATE.y - 1 };
   emit(s, kind);
-  if (kind === 'rain') for (const v of s.visitors) if (v.mode === 'view') v.wait = 0;
+  if (kind === 'rain') {
+    // Rain washes the zoo out: everyone heads for the gate, counted crowd included.
+    s.extras = [];
+    for (const v of s.visitors) {
+      if (v.mode === 'gone' || v.goal === 'exit') continue;
+      leave(s, v);
+      if ((v.mode as Visitor['mode']) !== 'gone') setBubble(v, '☔'); // leave() may have removed them
+    }
+  }
 }
 
 function stepEvent(s: State, dt: number): void {
@@ -965,7 +967,9 @@ export function step(s: State): void {
   stepStaff(s, dt);
 
   s.spawnT -= dt;
-  if (s.spawnT <= 0) {
+  if (s.event?.kind === 'rain') {
+    s.spawnT = Math.max(s.spawnT, 1); // nobody comes until the rain stops
+  } else if (s.spawnT <= 0) {
     spawn(s);
     s.spawnT = Math.max(T.spawnMin, T.spawnBase - T.spawnPerHeart * totalHearts(s))
       * (s.event?.kind === 'trip' ? T.tripRate : 1);

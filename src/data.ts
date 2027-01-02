@@ -84,6 +84,7 @@ export const T = {
   monkeyStars: 10, // at least this many for catching the monkey
   monkeyShare: 0.03, // or this share of the player's stars, if that is more
   rainSecs: 30,
+  rainRun: 1.8, // visitors hurry out this many times faster in the rain
   tripSecs: 60,
   tripRate: 0.5, // spawn interval multiplier during a school trip
 };
@@ -100,10 +101,10 @@ export const T = {
 /** The zoo grows as lifetime stars pass each number. Bounds are inclusive tiles. */
 export const PLOTS = [
   { stars: 0, ...T.start },
-  { stars: 110, x0: 5, y0: 20, x1: 24, y1: 29 },
-  { stars: 1900, x0: 5, y0: 14, x1: 24, y1: 29 },
-  { stars: 5800, x0: 0, y0: 8, x1: 29, y1: 29 },
-  { stars: 9600, x0: 0, y0: 0, x1: 29, y1: 29 },
+  { stars: 65, x0: 5, y0: 20, x1: 24, y1: 29 },
+  { stars: 1700, x0: 5, y0: 14, x1: 24, y1: 29 },
+  { stars: 5200, x0: 0, y0: 8, x1: 29, y1: 29 },
+  { stars: 8600, x0: 0, y0: 0, x1: 29, y1: 29 },
 ];
 
 /** Names the dice button offers, so a habitat can be named without typing. */
@@ -172,11 +173,11 @@ export const SHOPS: Record<ShopId, { icon: string; unlock: number; need: 'drink'
   drink: { icon: 'stand', unlock: 0, need: 'drink', bubble: '🥤', secs: 3 },
   icecream: { icon: 'icecream', unlock: 16, need: 'treat', bubble: 'cone', secs: 3 },
   playground: { icon: 'playground', unlock: 50, need: 'fun', bubble: 'yay', secs: 5 },
-  snack: { icon: 'snack', unlock: 400, need: 'treat', bubble: 'popcorn', secs: 3 },
-  facepaint: { icon: 'facepaint', unlock: 1600, need: 'fun', bubble: 'yay', secs: 4 },
-  gift: { icon: 'gift', unlock: 2600, need: 'treat', bubble: 'balloon', secs: 3 },
-  carousel: { icon: 'carousel', unlock: 3500, need: 'fun', bubble: 'yay', secs: 6 },
-  bouncy: { icon: 'bouncy', unlock: 5400, need: 'fun', bubble: 'yay', secs: 6 },
+  snack: { icon: 'snack', unlock: 300, need: 'treat', bubble: 'popcorn', secs: 3 },
+  facepaint: { icon: 'facepaint', unlock: 1400, need: 'fun', bubble: 'yay', secs: 4 },
+  gift: { icon: 'gift', unlock: 2200, need: 'treat', bubble: 'balloon', secs: 3 },
+  carousel: { icon: 'carousel', unlock: 3200, need: 'fun', bubble: 'yay', secs: 6 },
+  bouncy: { icon: 'bouncy', unlock: 4900, need: 'fun', bubble: 'yay', secs: 6 },
 };
 
 /** Decorations sit on one tile. One near a habitat adds a star to each of its wows. */
@@ -185,8 +186,8 @@ export const DECOR: Record<DecorId, { icon: string; unlock: number }> = {
   flowers: { icon: 'flowers', unlock: 0 },
   pine: { icon: 'pine', unlock: 1 },
   lamp: { icon: 'lamp', unlock: 30 },
-  flag: { icon: 'flag', unlock: 950 },
-  fountain: { icon: 'fountain', unlock: 4300 },
+  flag: { icon: 'flag', unlock: 850 },
+  fountain: { icon: 'fountain', unlock: 3900 },
 };
 
 export interface SpeciesDef {
@@ -214,21 +215,21 @@ export const SPECIES: Record<SpeciesId, SpeciesDef> = {
   zebra: { name: 'Zebra', icon: '🦓', biome: 'grass', food: 'hay', friend: 'buddy', unlock: 0, young: 'live', litter: [1, 1], wait: 150, hatch: 0, baby: 'foal' },
   giraffe: { name: 'Giraffe', icon: '🦒', biome: 'grass', food: 'leaves', friend: 'tree', unlock: 0, young: 'live', litter: [1, 1], wait: 180, hatch: 0, baby: 'calf' },
   lion: { name: 'Lion', icon: '🦁', biome: 'grass', food: 'meat', friend: 'rock', unlock: 4, young: 'live', litter: [1, 3], wait: 180, hatch: 0, baby: 'cub' },
-  meerkat: { name: 'Meerkat', icon: 'meerkat', biome: 'sand', food: 'bugs', friend: 'tunnel', unlock: 180, young: 'live', litter: [2, 3], wait: 100, hatch: 0, baby: 'pup' },
-  camel: { name: 'Camel', icon: '🐫', biome: 'sand', food: 'hay', friend: 'buddy', unlock: 650, young: 'live', litter: [1, 1], wait: 200, hatch: 0, baby: 'calf' },
-  penguin: { name: 'Penguin', icon: '🐧', biome: 'ice', food: 'fish', friend: 'buddy', unlock: 3000, young: 'egg', litter: [1, 1], wait: 150, hatch: 90, baby: 'chick' },
-  polarbear: { name: 'Polar bear', icon: '🐻‍❄️', biome: 'ice', food: 'fish', friend: 'ball', unlock: 4800, young: 'live', litter: [1, 2], wait: 240, hatch: 0, baby: 'cub' },
-  otter: { name: 'Otter', icon: '🦦', biome: 'water', food: 'fish', friend: 'slide', unlock: 6200, young: 'live', litter: [2, 2], wait: 140, hatch: 0, baby: 'pup' },
-  monkey: { name: 'Monkey', icon: '🐒', biome: 'grass', food: 'fruit', friend: 'swing', unlock: 240, young: 'live', litter: [1, 1], wait: 150, hatch: 0, baby: 'infant' },
-  elephant: { name: 'Elephant', icon: '🐘', biome: 'grass', food: 'hay', friend: 'pool', unlock: 2300, young: 'live', litter: [1, 1], wait: 300, hatch: 0, baby: 'calf' },
-  flamingo: { name: 'Flamingo', icon: '🦩', biome: 'water', food: 'shrimp', friend: 'buddy', unlock: 7300, young: 'egg', litter: [1, 1], wait: 150, hatch: 75, baby: 'chick' },
-  crocodile: { name: 'Crocodile', icon: '🐊', biome: 'water', food: 'meat', friend: 'rock', unlock: 8600, young: 'egg', litter: [2, 3], wait: 180, hatch: 90, baby: 'hatchling' },
-  panda: { name: 'Panda', icon: '🐼', biome: 'grass', food: 'bamboo', friend: 'ball', unlock: 10100, young: 'live', litter: [1, 1], wait: 300, hatch: 0, baby: 'cub' },
+  meerkat: { name: 'Meerkat', icon: 'meerkat', biome: 'sand', food: 'bugs', friend: 'tunnel', unlock: 100, young: 'live', litter: [2, 3], wait: 100, hatch: 0, baby: 'pup' },
+  camel: { name: 'Camel', icon: '🐫', biome: 'sand', food: 'hay', friend: 'buddy', unlock: 550, young: 'live', litter: [1, 1], wait: 200, hatch: 0, baby: 'calf' },
+  penguin: { name: 'Penguin', icon: '🐧', biome: 'ice', food: 'fish', friend: 'buddy', unlock: 2600, young: 'egg', litter: [1, 1], wait: 150, hatch: 90, baby: 'chick' },
+  polarbear: { name: 'Polar bear', icon: '🐻‍❄️', biome: 'ice', food: 'fish', friend: 'ball', unlock: 4400, young: 'live', litter: [1, 2], wait: 240, hatch: 0, baby: 'cub' },
+  otter: { name: 'Otter', icon: '🦦', biome: 'water', food: 'fish', friend: 'slide', unlock: 5600, young: 'live', litter: [2, 2], wait: 140, hatch: 0, baby: 'pup' },
+  monkey: { name: 'Monkey', icon: '🐒', biome: 'grass', food: 'fruit', friend: 'swing', unlock: 160, young: 'live', litter: [1, 1], wait: 150, hatch: 0, baby: 'infant' },
+  elephant: { name: 'Elephant', icon: '🐘', biome: 'grass', food: 'hay', friend: 'pool', unlock: 1900, young: 'live', litter: [1, 1], wait: 300, hatch: 0, baby: 'calf' },
+  flamingo: { name: 'Flamingo', icon: '🦩', biome: 'water', food: 'shrimp', friend: 'buddy', unlock: 6800, young: 'egg', litter: [1, 1], wait: 150, hatch: 75, baby: 'chick' },
+  crocodile: { name: 'Crocodile', icon: '🐊', biome: 'water', food: 'meat', friend: 'rock', unlock: 8000, young: 'egg', litter: [2, 3], wait: 180, hatch: 90, baby: 'hatchling' },
+  panda: { name: 'Panda', icon: '🐼', biome: 'grass', food: 'bamboo', friend: 'ball', unlock: 9000, young: 'live', litter: [1, 1], wait: 300, hatch: 0, baby: 'cub' },
   // Reptiles. The crocodile above is one too.
-  tortoise: { name: 'Tortoise', icon: '🐢', biome: 'sand', food: 'leaves', friend: 'buddy', unlock: 300, young: 'egg', litter: [2, 2], wait: 150, hatch: 90, baby: 'hatchling' },
-  chameleon: { name: 'Chameleon', icon: '🦎', biome: 'grass', food: 'bugs', friend: 'tree', unlock: 1300, young: 'egg', litter: [2, 3], wait: 120, hatch: 60, baby: 'hatchling' },
-  snake: { name: 'Snake', icon: '🐍', biome: 'sand', food: 'egg', friend: 'log', unlock: 3900, young: 'egg', litter: [2, 3], wait: 120, hatch: 75, baby: 'hatchling' },
-  komodo: { name: 'Komodo dragon', icon: 'komodo', biome: 'sand', food: 'meat', friend: 'pool', unlock: 8200, young: 'egg', litter: [2, 2], wait: 200, hatch: 100, baby: 'hatchling' },
+  tortoise: { name: 'Tortoise', icon: '🐢', biome: 'sand', food: 'leaves', friend: 'buddy', unlock: 210, young: 'egg', litter: [2, 2], wait: 150, hatch: 90, baby: 'hatchling' },
+  chameleon: { name: 'Chameleon', icon: '🦎', biome: 'grass', food: 'bugs', friend: 'tree', unlock: 1100, young: 'egg', litter: [2, 3], wait: 120, hatch: 60, baby: 'hatchling' },
+  snake: { name: 'Snake', icon: '🐍', biome: 'sand', food: 'egg', friend: 'log', unlock: 3500, young: 'egg', litter: [2, 3], wait: 120, hatch: 75, baby: 'hatchling' },
+  komodo: { name: 'Komodo dragon', icon: 'komodo', biome: 'sand', food: 'meat', friend: 'pool', unlock: 7300, young: 'egg', litter: [2, 2], wait: 200, hatch: 100, baby: 'hatchling' },
 };
 
 export type Goal =

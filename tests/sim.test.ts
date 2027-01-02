@@ -10,6 +10,9 @@ import { SPECIES, SHOPS, BIOMES, PLOTS, FOODS, ITEMS } from '../src/data';
 import type { SpeciesId } from '../src/data';
 import type { State } from '../src/sim';
 
+/** The running event's kind. Read through a function so TypeScript does not assume it from an earlier line. */
+const kindNow = (s: State): string | undefined => s.event?.kind;
+
 const run = (s: State, secs: number) => {
   for (let i = 0; i < Math.round(secs / T.step); i++) step(s);
 };
@@ -527,17 +530,36 @@ describe('events', () => {
     expect(s.event).toBeNull();
   });
 
-  it('sends visitors to a stand in the rain and rewards shelter', () => {
-    const { s } = zebraZoo();
+  it('washes visitors out in the rain and lets nobody in until it stops', () => {
+    const { s, id } = zebraZoo();
     placeStand(s, GATE.x + 1, 27);
-    run(s, 8);
-    const wows = s.wows;
-    s.event = { kind: 'rain', left: 30, total: 30, x: 0, y: 0, tx: 0, ty: 0 };
-    for (const v of s.visitors) v.wait = 0;
-    run(s, 12);
-    expect(s.visitors.some(v => v.drank) || s.wows > wows).toBe(true);
-    run(s, 25);
+    s.goal = 99;
+    s.eventT = 9999;
+    run(s, 24); // a few visitors are in by now
+    expect(s.visitors.length).toBeGreaterThan(0);
+    const wows = s.wows, stars = s.stars;
+    s.event = null;
+    s.eventT = 0;
+    // Force the next event to be rain, however the dice fall.
+    for (let i = 0; i < 400 && kindNow(s) !== 'rain'; i++) { s.event = null; s.eventT = 0; step(s); }
+    expect(kindNow(s)).toBe('rain');
+    expect(s.visitors.every(p => p.goal === 'exit')).toBe(true);
+    expect(s.visitors.some(p => p.bubble === '☔')).toBe(true);
+    (s.event as unknown as { left: number }).left = T.rainSecs;
+    run(s, 10);
+    expect(s.visitors.length).toBe(0); // they hurried out
+    refill(s, id);
+    run(s, T.rainSecs - 11);
+    expect(kindNow(s)).toBe('rain');
+    expect(s.visitors.length).toBe(0); // and nobody came
+    expect(s.stars).toBe(stars);
+    expect(s.visitors.every(p => !p.drank)).toBe(true); // no more sheltering at stores
+    run(s, 3);
     expect(s.event).toBeNull();
+    refill(s, id);
+    run(s, 25);
+    expect(s.visitors.length).toBeGreaterThan(0); // the sun is out, visitors are back
+    expect(s.wows).toBeGreaterThan(wows);
   });
 
   it('brings visitors faster during a school trip', () => {
@@ -839,18 +861,18 @@ describe('stores and activities', () => {
     expect(s.visitors.every(p => !p.drank)).toBe(true);
   });
 
-  it('shelters visitors from rain at a store but not at a ride', () => {
-    const ride = quiet(), store = quiet();
-    placeStand(ride.s, GATE.x + 1, 27, 'playground');
-    placeStand(store.s, GATE.x + 1, 27, 'icecream');
-    for (const z of [ride, store]) {
-      run(z.s, 8);
-      z.s.event = { kind: 'rain', left: 30, total: 30, x: 0, y: 0, tx: 0, ty: 0 };
-      for (const p of z.s.visitors) p.wait = 0;
-      run(z.s, 12);
+  it('can rain on a zoo with no stores at all', () => {
+    const { s } = quiet();
+    const seen = new Set<string>();
+    for (let i = 0; i < 300 && !seen.has('rain'); i++) {
+      s.event = null;
+      s.eventT = 0;
+      step(s);
+      const k = kindNow(s);
+      if (k) seen.add(k);
     }
-    expect(store.s.visitors.some(p => p.drank)).toBe(true);
-    expect(ride.s.visitors.every(p => !p.drank)).toBe(true);
+    expect(s.stands.length).toBe(0);
+    expect(seen.has('rain')).toBe(true);
   });
 
   it('carries on when the stand a visitor is walking to gets smashed', () => {
