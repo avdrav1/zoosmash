@@ -2,7 +2,7 @@
 
 import { T, GATE, BIOMES, SPECIES, FOODS, ITEMS, GOALS, DECOR, SHOPS, GEAR } from './data';
 import type { FoodId, ItemId, SpeciesId, DecorId, ShopId, GearId } from './data';
-import { hearts, needs, goalProgress, walkable, habitatAt, standAt, decorAt, boosted, bounds, isBaby, nextUnlock, releasable, troubles } from './sim';
+import { hearts, needs, goalProgress, walkable, habitatAt, standAt, decorAt, boosted, bounds, isBaby, nextUnlock, releasable, troubles, hasRanger } from './sim';
 import type { State, Habitat, Animal } from './sim';
 import { ART, INK } from './art';
 import { FACTS } from './facts';
@@ -57,7 +57,9 @@ export interface Layout {
   event: Box | null;
   panel: Box | null; // needs panel for the selected habitat
   nameBtn: Btn | null; // name tag under the panel
-  releaseBtn: Btn | null; // sends a grown, zoo-born animal back to the wild
+  releaseBtn: Btn | null; // sends a grown animal back to the wild
+  rangerBtn: Btn | null; // switches the ranger on or off for the selected habitat
+  farewell: Box | null; // the ranger's "went to the wild" banner
   news: Box | null; // the "new baby" banner
   journal: {
     box: Box; close: Btn; prev: Btn | null; next: Btn | null; page: number; pages: number;
@@ -306,7 +308,7 @@ export function layout(s: State, v: View): Layout {
   // side, so the habitat itself stays in view.
   const pu = Math.max(1, u);
   const pw = Math.min(330 * pu, v.w - 16);
-  let panel: Box | null = null, nameBtn: Btn | null = null, releaseBtn: Btn | null = null;
+  let panel: Box | null = null, nameBtn: Btn | null = null, releaseBtn: Btn | null = null, rangerBtn: Btn | null = null;
   const panelY = flat ? mapTop : v.w >= 900 ? 8 : mapTop || row2Y;
   const sel = v.journal ? undefined : s.habitats.find(h => h.id === v.selected);
   if (sel) {
@@ -317,17 +319,25 @@ export function layout(s: State, v: View): Layout {
       panel = { x: (v.w - pw) / 2, y: panelY, w: pw, h: 64 * pu };
       nameBtn = { id: 'name', icon: 'pencil', x: panel.x, y: panel.y + panel.h + 8, w: pw, h: Math.max(48, 46 * pu) };
     }
-    // The release button shares the name tag's row when an animal is ready to go.
-    if (releasable(s, sel)) {
-      const rw = Math.max(56, nameBtn.h + 8);
-      nameBtn.w -= rw + 8;
-      releaseBtn = { id: 'release', icon: 'dove', x: nameBtn.x + nameBtn.w + 8, y: nameBtn.y, w: rw, h: nameBtn.h };
+    // The release button and the ranger's switch share the name tag's row. On a
+    // phone on its side that row has no room, so they sit under the panel instead.
+    const extra: Btn[] = [];
+    if (releasable(s, sel)) extra.push(releaseBtn = { id: 'release', icon: 'dove', x: 0, y: 0, w: 0, h: 0 });
+    if (hasRanger(s)) extra.push(rangerBtn = { id: 'ranger', icon: 'ranger', x: 0, y: 0, w: 0, h: 0 });
+    const rw = Math.max(56, nameBtn.h + 8);
+    if (flat) {
+      extra.forEach((b, i) => Object.assign(b, { x: panel!.x + i * (rw + 8), y: panel!.y + panel!.h + 6, w: rw, h: 48 }));
+    } else {
+      nameBtn.w -= extra.length * (rw + 8);
+      extra.forEach((b, i) => Object.assign(b, { x: nameBtn!.x + nameBtn!.w + 8 + i * (rw + 8), y: nameBtn!.y, w: rw, h: nameBtn!.h }));
     }
   }
   // The "new baby" banner sits just below whatever is at the top center.
   const nw = Math.min(310, v.w - 16);
   const newsY = (panel && nameBtn ? Math.max(panel.y + panel.h, nameBtn.y + nameBtn.h) : panelY - 8) + 8;
   const news: Box | null = s.news && !v.journal ? { x: (v.w - nw) / 2, y: newsY, w: nw, h: 50 } : null;
+  // The ranger's banner takes the same spot, or the one below if a baby has just arrived.
+  const farewell: Box | null = s.farewell && !v.journal ? { x: (v.w - nw) / 2, y: newsY + (news ? 58 : 0), w: nw, h: 44 } : null;
 
   let journal: Layout['journal'] = null;
   if (v.journal) {
@@ -354,7 +364,7 @@ export function layout(s: State, v: View): Layout {
       })),
     };
   }
-  return { bar, tray, trayBox, barTop, mapTop, star, menu, book, sound, zoomIn, zoomOut, goal, skip, event, panel, nameBtn, releaseBtn, news, journal };
+  return { bar, tray, trayBox, barTop, mapTop, star, menu, book, sound, zoomIn, zoomOut, goal, skip, event, panel, nameBtn, releaseBtn, rangerBtn, farewell, news, journal };
 }
 
 // ------------------------------------------------------------------ draw
@@ -641,6 +651,8 @@ function drawHabitat(ctx: CanvasRenderingContext2D, s: State, v: View, h: Habita
       if (tr.crowded) sprite(ctx, 'crowd', x + w / 2 - t * 0.9, y + t * 0.32, t * 0.4);
       if (tr.hot) sprite(ctx, 'sun', x + w / 2 - t * (tr.crowded ? 1.3 : 0.9), y + t * 0.32, t * 0.36);
     }
+    // A small dove on the fence marks a habitat where the ranger is switched on.
+    if (h.ranger) sprite(ctx, 'dove', x + w - t * 0.28, y + t * 1.1, t * 0.34);
     // A sparkle shows that a decoration nearby is adding to this habitat's wows.
     if (boosted(s, h)) sprite(ctx, '✨', x + w / 2 + t * 0.85, y + t * 0.32, t * 0.36);
   }
@@ -942,7 +954,7 @@ export function draw(ctx: CanvasRenderingContext2D, s: State, v: View, L: Layout
     const px = ox + (kp.x + 0.5) * t, py = oy + (kp.y + 0.5) * t;
     const bob = kp.habId !== 0 ? Math.abs(Math.sin(s.time * 8 + kp.x)) * t * 0.05 : 0;
     shadow(ctx, px, py + t * 0.33, t * 0.2);
-    sprite(ctx, { scoop: 'keeper', feed: 'feeder', wash: 'groomer' }[kp.role], px, py - bob, t * 0.72);
+    sprite(ctx, { scoop: 'keeper', feed: 'feeder', wash: 'groomer', ranger: 'ranger' }[kp.role], px, py - bob, t * 0.72);
   }
 
   // The escaped monkey.
@@ -1050,6 +1062,21 @@ export function draw(ctx: CanvasRenderingContext2D, s: State, v: View, L: Layout
   if (sel && L.releaseBtn) {
     card(ctx, L.releaseBtn, '#eaf6ff');
     sprite(ctx, 'dove', L.releaseBtn.x + L.releaseBtn.w / 2, L.releaseBtn.y + L.releaseBtn.h / 2, L.releaseBtn.h * 0.6);
+  }
+  if (sel && L.rangerBtn) {
+    // Green with a tick when the ranger is on for this habitat; pale and faded when she is off.
+    const rb = L.rangerBtn;
+    card(ctx, rb, sel.ranger ? '#c9f0b8' : '#fff9ea');
+    sprite(ctx, 'ranger', rb.x + rb.w / 2 - 2, rb.y + rb.h / 2, rb.h * 0.62, sel.ranger ? 1 : 0.4);
+    if (sel.ranger) sprite(ctx, '✅', rb.x + rb.w - 13, rb.y + rb.h - 12, 18);
+  }
+  if (L.farewell && s.farewell) {
+    const fb = L.farewell, f = s.farewell;
+    card(ctx, fb, '#eaf6ff');
+    sprite(ctx, 'dove', fb.x + 24, fb.y + fb.h / 2, 26);
+    label(ctx, `${f.name || SPECIES[f.species].name} went to the wild`, fb.x + 44, fb.y + fb.h / 2 + 1, 16);
+    sprite(ctx, '⭐', fb.x + fb.w - 46, fb.y + fb.h / 2, 18);
+    label(ctx, '+' + f.stars, fb.x + fb.w - 34, fb.y + fb.h / 2 + 1, 15);
   }
   if (L.news && s.news) {
     const nh = s.habitats.find(h => h.id === s.news!.habId);

@@ -5,7 +5,7 @@ import {
   addItem, scoop, callVet, smashAt, placeDecor, boosted, renameHabitat, hearts, baseHearts, exportSave, importSave, reachableHabitats,
   goalProgress, skipGoal, canPlaceHabitat, bounds, isBaby, catchMonkey, nextUnlock,
   careFor, release, releasable, renameAnimal,
-  water, scrub, addGear, troubles, wildReady, releasePrize, unmet, meet, quizPrize,
+  water, scrub, addGear, troubles, wildReady, releasePrize, unmet, meet, quizPrize, hasRanger, setRanger, rangerPick,
 } from '../src/sim';
 import { FACTS } from '../src/facts';
 import { quizFor, withArticle, FOOD_WORD, HOME_WORD } from '../src/quiz';
@@ -1371,5 +1371,112 @@ describe('families and room', () => {
       expect(troubles(h).crowded).toBe(false);
     }
     expect(most).toBe(T.crowdAt);
+  });
+});
+
+describe('the ranger', () => {
+  const SPOTS = [[9, 20], [14, 20], [9, 25], [16, 25], [5, 20], [20, 20], [5, 25], [20, 25]];
+  /** A zoo of zebra pairs with no paths, so stars only change through releases. */
+  function zoo(n: number) {
+    const s = newState(6);
+    s.stars = 1e6; s.seenStars = 1e6; s.eventT = 9999; s.goal = 99;
+    SPOTS.slice(0, n).forEach(([x, y]) => {
+      const id = placeHabitat(s, x, y, 'grass');
+      addAnimal(s, id, 'zebra');
+      addAnimal(s, id, 'zebra');
+      setFood(s, id, 'hay');
+    });
+    return s;
+  }
+  /** Adds a grown, zoo-born zebra to a habitat. */
+  const grownYoung = (s: State, h: State['habitats'][0], extra: object = {}) => {
+    const a = { id: s.nextId++, species: 'zebra' as const, status: 'ok' as const, zero: 0, sick: 0, boost: 0, born: s.time - T.wildAfter - 1, name: 'Pip', ...extra };
+    h.animals.push(a);
+    return a;
+  };
+  const tend = (s: State, secs: number) => {
+    for (let i = 0; i < secs * 10; i++) {
+      for (const h of s.habitats) { h.bowl = T.bowlSecs; h.water = T.waterSecs; h.poops = []; h.loveT = 0; for (const a of h.animals) a.muddy = false; }
+      step(s);
+    }
+  };
+
+  it('arrives at the eighth habitat, and cannot be switched on before that', () => {
+    const few = zoo(T.rangerAt - 1), many = zoo(T.rangerAt);
+    step(few);
+    step(many);
+    expect(hasRanger(few)).toBe(false);
+    expect(setRanger(few, few.habitats[0].id, true)).toBe(false);
+    expect(hasRanger(many)).toBe(true);
+    expect(many.habitats.every(h => !h.ranger)).toBe(true); // off until the player turns her on
+    expect(setRanger(many, many.habitats[0].id, true)).toBe(true);
+    expect(many.habitats[0].ranger).toBe(true);
+    expect(setRanger(many, many.habitats[0].id, false)).toBe(true);
+    expect(many.habitats[0].ranger).toBe(false);
+  });
+
+  it('releases grown young from a full habitat where she is on, for half the stars, with a banner', () => {
+    const s = zoo(T.rangerAt);
+    step(s);
+    const [on, off] = s.habitats;
+    for (const h of [on, off]) { grownYoung(s, h); grownYoung(s, h, { name: 'Dot' }); }
+    setRanger(s, on.id, true);
+    const before = s.stars, full = Math.max(T.releaseStars, Math.round(SPECIES.zebra.unlock * T.releaseShare));
+    tend(s, 30);
+    expect(on.animals.length).toBe(3); // one went; the habitat is no longer full, so she stops
+    expect(off.animals.length).toBe(4); // she never touches a habitat where she is off
+    expect(s.stars - before).toBe(Math.max(1, Math.round(full * T.rangerShare)));
+    expect(s.releaseCount).toBe(1);
+    expect(s.released).toEqual(['zebra']);
+    expect(s.events).toContain('release');
+    expect(on.animals.filter(a => a.born == null).length).toBe(2); // the placed pair stays
+  });
+
+  it('shows who went, then clears the banner', () => {
+    const s = zoo(T.rangerAt);
+    step(s);
+    const h = s.habitats[0];
+    grownYoung(s, h);
+    grownYoung(s, h, { name: 'Dot' });
+    setRanger(s, h.id, true);
+    let seen: State['farewell'] = null;
+    for (let i = 0; i < 300 && !seen; i++) { tend(s, 0.1); seen = s.farewell; }
+    expect(seen).toMatchObject({ name: 'Pip', species: 'zebra' }); // the older of the two goes first
+    expect(seen!.stars).toBeGreaterThan(0);
+    tend(s, T.farewellSecs + 1);
+    expect(s.farewell).toBeNull();
+  });
+
+  it('never takes a placed animal, a golden one, a baby, or one from a habitat with room', () => {
+    const s = zoo(T.rangerAt);
+    step(s);
+    const [placed, golden, young, roomy] = s.habitats;
+    for (const h of s.habitats) setRanger(s, h.id, true);
+    addAnimal(s, placed.id, 'zebra');
+    addAnimal(s, placed.id, 'zebra'); // four placed animals, all long-time residents
+    for (const a of placed.animals) a.since = -T.wildAfter;
+    grownYoung(s, golden, { rare: true });
+    grownYoung(s, golden, { rare: true });
+    grownYoung(s, young, { born: s.time, careT: 9999 });
+    grownYoung(s, young, { born: s.time, careT: 9999 });
+    grownYoung(s, roomy); // three animals: not full
+    expect([placed, golden, young, roomy].map(h => rangerPick(s, h))).toEqual([undefined, undefined, undefined, undefined]);
+    tend(s, 40);
+    expect([placed, golden, young, roomy].map(h => h.animals.length)).toEqual([4, 4, 4, 3]);
+    expect(s.releaseCount).toBe(0);
+  });
+
+  it('keeps the switch through a save, and older saves start with it off', () => {
+    const s = zoo(T.rangerAt);
+    step(s);
+    setRanger(s, s.habitats[2].id, true);
+    const loaded = importSave(exportSave(s))!;
+    expect(loaded.habitats.map(h => h.ranger)).toEqual(s.habitats.map((_, i) => i === 2));
+    const old = JSON.parse(exportSave(s));
+    for (const h of old.state.habitats) delete h.ranger;
+    delete old.state.farewell;
+    const migrated = importSave(JSON.stringify(old))!;
+    expect(migrated.habitats.every(h => h.ranger === false)).toBe(true);
+    expect(migrated.farewell).toBeNull();
   });
 });

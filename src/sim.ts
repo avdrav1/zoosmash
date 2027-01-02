@@ -34,6 +34,7 @@ export interface Habitat {
   mudT: number; // seconds until one more animal gets muddy
   gear: GearId[]; // weather gear
   hot: boolean; // true during a heat wave with no sprinkler
+  ranger: boolean; // the player has asked the ranger to release grown young from here
   items: ItemId[];
   poops: { x: number; y: number }[]; // offsets inside the habitat
   poopT: number;
@@ -70,9 +71,13 @@ export interface Vet {
   left: number;
 }
 
-/** A zookeeper. Scoopers clear poop, feeders top up bowls and troughs, groomers wash. They arrive as the zoo grows. */
+/**
+ * A zookeeper. Scoopers clear poop, feeders top up bowls and troughs, groomers
+ * wash, and rangers release grown young from habitats the player has switched
+ * them on for. They arrive as the zoo grows.
+ */
 export interface Keeper {
-  role: 'scoop' | 'feed' | 'wash';
+  role: 'scoop' | 'feed' | 'wash' | 'ranger';
   x: number;
   y: number;
   habId: number; // habitat she is heading to, or 0
@@ -108,6 +113,7 @@ export interface State {
   babyCount: number;
   releaseCount: number;
   news: { habId: number; animalId: number; t: number } | null; // the "new baby" banner
+  farewell: { name: string; species: SpeciesId; stars: number; t: number } | null; // the ranger's "went to the wild" banner
   event: ZooEvent | null;
   eventT: number; // seconds until the next event
   events: string[]; // things that just happened, for sound; the game loop drains it
@@ -132,7 +138,7 @@ export function newState(seed = 1): State {
     seed, nextId: 1, time: 0, stars: 0, wows: 0, goal: 0, goalBase: 0,
     habitats: [], paths: {}, stands: [], decor: [], visitors: [], extras: [], vets: [],
     spawnT: 5, fx: [], guideDone: false,
-    staff: [], journal: [], babies: [], released: [], met: [], rares: [], babyCount: 0, releaseCount: 0, news: null, event: null, eventT: T.firstEvent, events: [], seenStars: 0, muted: false,
+    staff: [], journal: [], babies: [], released: [], met: [], rares: [], babyCount: 0, releaseCount: 0, news: null, farewell: null, event: null, eventT: T.firstEvent, events: [], seenStars: 0, muted: false,
   };
 }
 
@@ -330,7 +336,7 @@ export function reachableHabitats(s: State): Habitat[] {
 export function placeHabitat(s: State, x: number, y: number, biome: Biome): number {
   if (!unlocked(s, BIOMES[biome].unlock) || !canPlaceHabitat(s, x, y)) return 0;
   const id = s.nextId++;
-  s.habitats.push({ id, x, y, biome, animals: [], food: null, bowl: 0, water: T.waterSecs, mudT: T.mudAfter, gear: [], hot: false,
+  s.habitats.push({ id, x, y, biome, animals: [], food: null, bowl: 0, water: T.waterSecs, mudT: T.mudAfter, gear: [], hot: false, ranger: false,
     items: [], poops: [], poopT: 0, loveT: 0, name: '', hits: 0, hitT: 0,
   });
   return id;
@@ -559,7 +565,12 @@ export function release(s: State, habId: number, animalId?: number): boolean {
   if (!h) return false;
   const a = animalId == null ? releasable(s, h) : h.animals.find(a => a.id === animalId && canRelease(s, a));
   if (!a) return false;
-  const prize = releasePrize(s, a);
+  sendOff(s, h, a, releasePrize(s, a));
+  return true;
+}
+
+/** Takes an animal out of its habitat and into the wild, with whatever stars it earns. */
+function sendOff(s: State, h: Habitat, a: Animal, prize: number): void {
   h.animals.splice(h.animals.indexOf(a), 1);
   addFx(s, h.x + 1.5, h.y + 1, 'dove');
   if (prize > 0) {
@@ -569,7 +580,28 @@ export function release(s: State, habId: number, animalId?: number): boolean {
     addFx(s, h.x + 2.1, h.y + 1.3, '⭐');
   }
   emit(s, 'release');
+}
+
+/** True once a ranger works at the zoo, which is when habitats get their ranger switch. */
+export const hasRanger = (s: State): boolean => s.staff.some(k => k.role === 'ranger');
+
+/** Switches the ranger on or off for one habitat. It is off until the player turns it on. */
+export function setRanger(s: State, habId: number, on: boolean): boolean {
+  const h = s.habitats.find(h => h.id === habId);
+  if (!h || !hasRanger(s)) return false;
+  h.ranger = on;
   return true;
+}
+
+/**
+ * The animal a ranger would release from a habitat right now, if any. She
+ * only works where she is switched on and the family is full, and only takes
+ * a grown animal that was born in the zoo and is ready for the wild: never
+ * one the player placed, never a golden one, never a baby.
+ */
+export function rangerPick(s: State, h: Habitat): Animal | undefined {
+  if (!h.ranger || h.animals.filter(a => a.status !== 'dead').length < T.crowdAt) return undefined;
+  return h.animals.filter(a => a.born != null && !a.rare && wildReady(s, a)).sort((p, q) => p.born! - q.born!)[0];
 }
 
 export function renameAnimal(s: State, habId: number, animalId: number, name: string): boolean {
@@ -825,8 +857,9 @@ function stepVets(s: State, dt: number): void {
 }
 
 /** True while the habitat has a job for this kind of keeper. */
-function needsKeeper(h: Habitat, role: Keeper['role']): boolean {
+function needsKeeper(s: State, h: Habitat, role: Keeper['role']): boolean {
   if (role === 'scoop') return h.poops.length > 0;
+  if (role === 'ranger') return !!rangerPick(s, h);
   if (role === 'wash') return h.animals.some(a => a.muddy);
   if (!h.animals.some(a => a.status !== 'dead')) return false;
   return (!!h.food && h.bowl < T.feedBelow) || h.water < T.feedBelow;
@@ -836,6 +869,7 @@ function needsKeeper(h: Habitat, role: Keeper['role']): boolean {
 function urgency(h: Habitat, role: Keeper['role']): number {
   if (role === 'scoop') return h.poops.length;
   if (role === 'wash') return h.animals.filter(a => a.muddy).length;
+  if (role === 'ranger') return h.animals.length;
   return -Math.min(h.food ? h.bowl : Infinity, h.water);
 }
 
@@ -845,8 +879,9 @@ function stepStaff(s: State, dt: number): void {
     scoop: Math.min(T.keeperMax, Math.floor(s.habitats.length / T.keeperAt)),
     feed: Math.min(T.feederMax, Math.floor(s.habitats.length / T.feederAt)),
     wash: Math.min(T.groomerMax, Math.floor(s.habitats.length / T.groomerAt)),
+    ranger: Math.min(T.rangerMax, Math.floor(s.habitats.length / T.rangerAt)),
   };
-  for (const role of ['scoop', 'feed', 'wash'] as const) {
+  for (const role of ['scoop', 'feed', 'wash', 'ranger'] as const) {
     if (s.staff.filter(k => k.role === role).length < want[role]) {
       s.staff.push({ role, x: GATE.x, y: GATE.y, habId: 0, px: 0, py: 0, wait: 0 });
       addFx(s, GATE.x, GATE.y - 1, '🎉');
@@ -856,13 +891,13 @@ function stepStaff(s: State, dt: number): void {
 
   for (const k of s.staff) {
     let h = s.habitats.find(h => h.id === k.habId);
-    const stillThere = h && needsKeeper(h, k.role) && (k.role !== 'scoop' || h.poops.some(p => p.x === k.px && p.y === k.py));
+    const stillThere = h && needsKeeper(s, h, k.role) && (k.role !== 'scoop' || h.poops.some(p => p.x === k.px && p.y === k.py));
     if (!h || !stillThere) {
       // Pick the habitat that needs her most and that no colleague is already heading to.
       const taken = new Set(s.staff.filter(o => o !== k && o.role === k.role).map(o => o.habId));
       h = undefined;
       for (const c of s.habitats) {
-        if (taken.has(c.id) || !needsKeeper(c, k.role)) continue;
+        if (taken.has(c.id) || !needsKeeper(s, c, k.role)) continue;
         if (!h || urgency(c, k.role) > urgency(h, k.role)) h = c;
       }
       k.wait = 0;
@@ -890,9 +925,16 @@ function stepStaff(s: State, dt: number): void {
     } else if (k.role === 'feed') {
       if (h.bowl < T.feedBelow) refill(s, h.id);
       if (h.water < T.feedBelow) water(s, h.id);
-    } else {
+    } else if (k.role === 'wash') {
       const a = h.animals.find(a => a.muddy);
       if (a) scrub(s, h.id, a.id, 1, false);
+    } else {
+      const a = rangerPick(s, h);
+      if (a) {
+        const stars = Math.max(1, Math.round(releasePrize(s, a) * T.rangerShare));
+        s.farewell = { name: a.name ?? '', species: a.species, stars, t: T.farewellSecs };
+        sendOff(s, h, a, stars);
+      }
     }
     addFx(s, tx, ty, k.role === 'feed' ? '💕' : '✨');
     k.habId = 0;
@@ -1128,6 +1170,7 @@ export function step(s: State): void {
   }
 
   if (s.news && (s.news.t -= dt) <= 0) s.news = null;
+  if (s.farewell && (s.farewell.t -= dt) <= 0) s.farewell = null;
   checkGoal(s);
   stepEvent(s, dt);
 
@@ -1184,6 +1227,7 @@ export function importSave(raw: string): State | null {
       h.mudT = h.mudT ?? T.mudAfter;
       h.gear = h.gear ?? [];
       h.hot = h.hot ?? false;
+      h.ranger = h.ranger ?? false;
       h.hits = h.hits ?? 0;
       h.name = h.name ?? '';
       h.hitT = h.hitT ?? 0;

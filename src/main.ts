@@ -6,7 +6,7 @@ import {
   newState, step, exportSave, importSave, habitatAt, canPlaceHabitat, placeHabitat, moveHabitat,
   setPath, placeStand, placeDecor, addAnimal, setFood, refill, addItem, scoop, callVet, smashAt, skipGoal,
   reachableHabitats, key, bounds, catchMonkey, renameHabitat, careFor, release, renameAnimal,
-  water, scrub, addGear, canRelease, releasePrize, unmet, meet, quizPrize,
+  water, scrub, addGear, canRelease, releasePrize, unmet, meet, quizPrize, setRanger,
 } from './sim';
 import type { State } from './sim';
 import { draw, layout, setDpr, catOf, animalAt, animalSpot } from './view';
@@ -192,6 +192,7 @@ function uiHit(L: Layout, x: number, y: number): string | null {
     return inside(L.journal.box, x, y) ? 'journal' : 'close'; // a tap outside closes it
   }
   if (inside(L.releaseBtn, x, y)) return 'release';
+  if (inside(L.rangerBtn, x, y)) return 'ranger';
   if (inside(L.nameBtn, x, y) && s.habitats.some(h => h.id === v.selected)) return 'name';
   if (inside(L.news, x, y)) return 'news';
   for (const b of L.tray) if (inside(b, x, y)) return 'tray:' + b.id;
@@ -620,6 +621,9 @@ function uiTap(L: Layout, id: string): void {
   } else if (id === 'release') {
     if (v.selected != null && release(s, v.selected)) saveGame();
     return;
+  } else if (id === 'ranger') {
+    const h = s.habitats.find(h => h.id === v.selected);
+    if (h) setRanger(s, h.id, !h.ranger);
   } else if (id === 'news') {
     // Tapping the "new baby" banner lets the player rename the baby.
     const n = s.news;
@@ -1043,7 +1047,7 @@ setInterval(saveGame, 10000);
 (window as unknown as { __zoo: unknown }).__zoo = {
   get state() { return s; }, view: v, layout: () => layout(s, v),
   get slot() { return slot; }, loadZooText, exportSave: () => exportSave(s),
-  sim: { placeHabitat, addAnimal, setFood, addItem, placeStand, placeDecor, setPath, callVet, step, release, careFor, water, scrub, addGear },
+  sim: { placeHabitat, addAnimal, setFood, addItem, placeStand, placeDecor, setPath, callVet, step, release, careFor, water, scrub, addGear, setRanger },
 };
 
 resize();

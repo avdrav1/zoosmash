@@ -1672,3 +1672,13 @@ function redpanda(g: G): void {
 }
 
 Object.assign(ART, { tiger, hippo, rhino, kangaroo, koala, sloth, gorilla, parrot, owl, seal, wolf, redpanda });
+
+// The ranger, who releases grown young to the wild. A small white bird sits on her hand.
+Object.assign(ART, {
+  ranger: (g: G) => {
+    shape(g, '#fff', [E(25, 10, 9, 6), E(32, 5, 4.5, 4.5), P(16, 10, 8, 4, 12, 14)], 3);
+    fill(g, '#ff9f1c', P(36, 4, 41, 6, 36, 8));
+    fill(g, '#2a1d14', E(33, 4, 1, 1));
+    person(g, { skin: '#e2b184', hair: '#5a3a22', shirt: '#b9a26a', style: 'cap', pants: '#5d6b3f' });
+  },
+});

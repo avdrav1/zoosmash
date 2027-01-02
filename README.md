@@ -31,6 +31,7 @@ This build covers milestones 1 to 8 of the build prompt, except offline support.
 - The smash tool: a wrecking ball that knocks down paths, stands, and decorations in one hit and a habitat in three.
 - Habitat names: tap a habitat, tap its name tag, then type a name (up to 14 letters) or roll the dice for a random one. The name shows on a sign on the fence.
 - Zookeepers arrive as the zoo grows and stay for good. A poop scooper comes for every three habitats (up to nine), a feeder for every five (up to six), and a groomer for every four (up to seven). Feeders top up water troughs and food bowls, but only a bowl whose food the player has already chosen. Groomers wash muddy animals; their washes earn no stars.
+- The ranger. One arrives for every eight habitats (up to three). She is off for every habitat until the player switches her on: tap a habitat, then tap the ranger button beside its name (green with a tick means on; a small dove on the fence marks the habitat). Where she is on and the family is full (four animals), she releases the oldest grown animal that was born in the zoo and has lived there five minutes, for half the usual stars, and a banner says who went. She never takes an animal the player placed, a golden animal, or a baby. Once one leaves there is room again, so the family has more young.
 - Zoom: pinch with two fingers, scroll with a mouse or trackpad, or use the plus and minus buttons. Zoom keeps the spot under the fingers in place. It goes out until the whole zoo fits and in to 1.75 times normal, and zooms out to show new land when a plot unlocks.
 - Phone layouts. Upright, the build bar wraps onto two rows of large buttons and the small buttons get their own row. On its side, the small buttons sit beside the star count and the habitat panel shares a row with its name tag. The journal shows as many readable cards as fit and pages through the rest.
 - Animal names. Every animal gets a name when it arrives or is born, with no repeats inside a habitat. Tap a habitat to see name tags on its animals, then tap a tag to rename that animal. Animals in older saves are given names on load.
@@ -68,7 +69,7 @@ This build covers milestones 1 to 8 of the build prompt, except offline support.
 
 ## Pacing
 
-Every unlock price was fitted with a simulated player, so that something new opens about once a minute and the last unlock (the panda, 14,100 stars) arrives at about 40 minutes.
+Every unlock price was fitted with a simulated player, so that something new opens about once a minute and the last unlock (the panda, 13,100 stars) arrives at about 40 minutes.
 
     npx vite-node scripts/pacing.ts           # report for three kinds of player
     npx vite-node scripts/pacing.ts tune 40   # refit the prices for a 40-minute run

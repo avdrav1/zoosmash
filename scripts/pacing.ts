@@ -89,6 +89,7 @@ export function run(bot: Bot, minutes: number) {
     if (s.staff.some(k => k.role === 'scoop')) mark('first scooper');
     if (s.staff.some(k => k.role === 'feed')) mark('first feeder');
     if (s.staff.some(k => k.role === 'wash')) mark('first groomer');
+    if (sim.hasRanger(s)) mark('first ranger');
 
     if (s.event?.kind === 'monkey') {
       if (!monkeySeen) { monkeySeen = true; if (roll() < bot.catchMonkey) sim.catchMonkey(s, s.event.x, s.event.y); }
@@ -153,6 +154,8 @@ export function run(bot: Bot, minutes: number) {
       }
       const gear = (Object.keys(GEAR) as GearId[]).find(k => s.stars >= GEAR[k].unlock && s.habitats.some(h => !h.gear.includes(k)));
       if (gear) { sim.addGear(s, s.habitats.find(h => !h.gear.includes(gear))!.id, gear); act(); continue; }
+      const unwatched = sim.hasRanger(s) && s.habitats.find(h => !h.ranger);
+      if (unwatched) { sim.setRanger(s, unwatched.id, true); act(); continue; }
       const dirty = s.habitats.find(h => h.animals.some(a => a.muddy));
       if (dirty) { sim.scrub(s, dirty.id, dirty.animals.find(a => a.muddy)!.id, 1); act(); continue; }
       const asking = s.habitats.find(h => h.animals.some(a => (a.want ?? 0) > 0));
@@ -217,7 +220,7 @@ for (const bot of BOTS) {
   console.log('unlocks by minute 5 / 10 / 20 / 30:', [5, 10, 20, 30].map(m => at.filter(t => t >= 0 && t < m * 60).length).join(' / '), `of ${LADDER.length}`);
   console.log('first unlock', clock(at[0]), '| lion', clock(at[1]), '| last unlock (panda)', clock(at[at.length - 1]),
     '| longest wait between unlocks', clock(Math.max(...gaps)));
-  console.log('first scooper', clock(firstAt['first scooper']), '| first feeder', clock(firstAt['first feeder']),
+  console.log('first scooper', clock(firstAt['first scooper']), '| first feeder', clock(firstAt['first feeder']), '| first ranger', clock(firstAt['first ranger']),
     '| every sticker', clock(firstAt['every sticker']), '| all goal cards', clock(firstAt['all goal cards']));
   console.log(`built ${built} habitats and ${shops} stores | nothing to build or tend for ${clock(idle30)} of the first 30 minutes | stars after an hour ${s.stars}`);
   if (bot === YOUNG) console.log('when each unlock arrives: ' + LADDER.map(([name], i) => `${name} ${clock(at[i])}`).join(', '));
