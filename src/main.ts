@@ -14,34 +14,50 @@ import type { View, Layout, Box } from './view';
 import { play, unlockAudio } from './audio';
 import { ART } from './art';
 
-const SAVE_KEY = 'zoosmash.save';
+// Three zoos can be kept side by side. The first keeps the key every earlier
+// save used, so a zoo from before there were slots turns up as Zoo 1.
+const SLOTS = 3;
+const SLOT_KEY = 'zoosmash.slot';
+const saveKey = (n: number): string => (n === 1 ? 'zoosmash.save' : 'zoosmash.save.' + n);
 const canvas = document.getElementById('game') as HTMLCanvasElement;
 const ctx = canvas.getContext('2d')!;
 
 // ------------------------------------------------------------------ saving
 
-function loadGame(): State | null {
+/** Reads storage, or returns null where storage is missing or blocked. */
+function stored(key: string): string | null {
   try {
-    const raw = localStorage.getItem(SAVE_KEY);
-    return raw ? importSave(raw) : null;
+    return localStorage.getItem(key);
   } catch {
     return null;
   }
 }
 
-function saveGame(): void {
+let slot = Math.min(SLOTS, Math.max(1, Number(stored(SLOT_KEY)) || 1));
+
+function loadGame(n = slot): State | null {
+  const raw = stored(saveKey(n));
+  return raw ? importSave(raw) : null;
+}
+
+/** Saves the zoo being played. Returns false where storage is missing or full; the game still plays. */
+function saveGame(): boolean {
   try {
-    localStorage.setItem(SAVE_KEY, exportSave(s));
+    localStorage.setItem(saveKey(slot), exportSave(s));
+    localStorage.setItem(SLOT_KEY, String(slot));
+    return true;
   } catch {
-    /* storage can be missing or full; the game still plays */
+    return false;
   }
 }
 
-let s: State = loadGame() ?? newState((Date.now() | 0) || 1);
+const freshZoo = (): State => newState((Date.now() | 0) || 1);
+
+let s: State = loadGame() ?? freshZoo();
 
 const v: View = {
   w: 0, h: 0, u: 1, tile: 64, camX: 0, camY: 0,
-  tool: 'hand', cat: null, selected: null, journal: false, page: 0, drag: null, hand: null, resetArmed: 0,
+  tool: 'hand', cat: null, selected: null, journal: false, page: 0, drag: null, hand: null,
   parts: [], shake: 0, ball: null,
 };
 
@@ -169,7 +185,6 @@ const inside = (b: Box | null, x: number, y: number): boolean =>
 function uiHit(L: Layout, x: number, y: number): string | null {
   if (L.journal) {
     if (inside(L.journal.close, x, y)) return 'close';
-    if (inside(L.journal.reset, x, y)) return 'reset';
     if (inside(L.journal.prev, x, y)) return 'prev';
     if (inside(L.journal.next, x, y)) return 'next';
     return inside(L.journal.box, x, y) ? 'journal' : 'close'; // a tap outside closes it
@@ -182,7 +197,7 @@ function uiHit(L: Layout, x: number, y: number): string | null {
   for (const b of L.bar) if (inside(b, x, y)) return 'bar:' + b.id;
   if (y >= L.barTop) return 'bar';
   if (inside(L.skip, x, y)) return 'skip';
-  for (const b of [L.goal, L.book, L.sound, L.zoomIn, L.zoomOut, L.star]) if (inside(b, x, y)) return b.id;
+  for (const b of [L.goal, L.menu, L.book, L.sound, L.zoomIn, L.zoomOut, L.star]) if (inside(b, x, y)) return b.id;
   return null;
 }
 
@@ -298,21 +313,217 @@ function openNaming(
   if (window.matchMedia?.('(pointer: fine)').matches) input.focus();
 }
 
+// ------------------------------------------------------------- zoos menu
+
+/** Puts a zoo on screen: the view starts over and the map is centered. */
+function show(zoo: State): void {
+  s = zoo;
+  Object.assign(v, { selected: null, tool: 'hand', cat: null, journal: false, drag: null, tile: base });
+  plot = '';
+  center();
+}
+
+/** Switches to another slot, saving the zoo being played first. An empty slot starts a new zoo. */
+function playSlot(n: number): void {
+  saveGame();
+  const muted = s.muted;
+  slot = n;
+  const zoo = loadGame(n) ?? freshZoo();
+  if (!stored(saveKey(n))) zoo.muted = muted;
+  show(zoo);
+  saveGame();
+}
+
+/** Starts a slot over. The zoo in it is gone for good. */
+function restartSlot(n: number): void {
+  if (n === slot) {
+    const zoo = freshZoo();
+    zoo.muted = s.muted;
+    show(zoo);
+    saveGame();
+    return;
+  }
+  try {
+    localStorage.removeItem(saveKey(n));
+  } catch {
+    /* nothing to remove */
+  }
+}
+
+/** A line about a slot for the menu, or null if it is empty. */
+function slotInfo(n: number): { stars: number; habitats: number; animals: number } | null {
+  const zoo = n === slot ? s : loadGame(n);
+  if (!zoo) return null;
+  return {
+    stars: zoo.stars, habitats: zoo.habitats.length,
+    animals: zoo.habitats.reduce((sum, h) => sum + h.animals.filter(a => a.egg == null && a.status !== 'dead').length, 0),
+  };
+}
+
+/**
+ * The zoos menu: three slots to play, start, or start over, a save button,
+ * and a way to carry a zoo to another device as a file. Ordinary HTML over
+ * the canvas, like the naming box.
+ */
+function openMenu(): void {
+  if (document.getElementById('zoos')) return;
+  saveGame();
+  const ink = '#4a3422';
+  const font = 'ui-rounded,"Arial Rounded MT Bold",system-ui,sans-serif';
+  const back = document.createElement('div');
+  back.id = 'zoos';
+  back.style.cssText = 'position:fixed;inset:0;background:rgba(40,30,20,.55);display:flex;align-items:center;'
+    + 'justify-content:center;z-index:10';
+  const box = document.createElement('div');
+  box.style.cssText = `background:#f6e6c8;border:3px solid ${ink};border-radius:18px;padding:12px;box-sizing:border-box;`
+    + `width:min(94vw,470px);max-height:94vh;overflow-y:auto;color:${ink};font:800 17px ${font};`
+    + 'box-shadow:0 6px 0 rgba(60,40,20,.3);display:flex;flex-direction:column;gap:8px';
+  const el = (tag: string, css: string, text = ''): HTMLElement => {
+    const e = document.createElement(tag);
+    e.style.cssText = css;
+    if (text) e.textContent = text;
+    return e;
+  };
+  const btn = (text: string, color: string, act: () => void): HTMLButtonElement => {
+    const b = el('button', `font:800 16px ${font};color:${ink};min-height:48px;padding:0 12px;border:3px solid ${ink};`
+      + `border-radius:14px;background:${color};cursor:pointer;flex:none`, text) as HTMLButtonElement;
+    b.type = 'button';
+    b.onclick = act;
+    return b;
+  };
+  /** A button that must be tapped twice within three seconds. */
+  const sure = (text: string, act: () => void): HTMLButtonElement => {
+    let armed = 0;
+    const b = btn(text, '#fff9ea', () => {
+      if (armed) {
+        clearTimeout(armed);
+        act();
+        return;
+      }
+      sfx('tap');
+      b.textContent = 'Sure? Tap again';
+      b.style.background = '#ffb3ae';
+      armed = window.setTimeout(() => {
+        armed = 0;
+        b.textContent = text;
+        b.style.background = '#fff9ea';
+      }, 3000);
+    });
+    return b;
+  };
+  const close = (): void => back.remove();
+  const note = el('div', `font:700 14px ${font};min-height:18px;text-align:center`, 'The game saves by itself as you play.');
+  const say = (text: string): void => { note.textContent = text; };
+
+  const paint = (): void => {
+    box.textContent = '';
+    const head = el('div', 'display:flex;align-items:center;justify-content:space-between;gap:8px');
+    head.append(el('div', `font:800 22px ${font}`, 'My zoos'), btn('✕', '#fff9ea', close));
+    (head.lastChild as HTMLElement).setAttribute('aria-label', 'Close');
+    box.append(head);
+    for (let n = 1; n <= SLOTS; n++) {
+      const info = slotInfo(n), mine = n === slot;
+      const row = el('div', `display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding:8px 10px;border:3px solid ${ink};`
+        + `border-radius:14px;background:${mine ? '#fff3b8' : '#fffdf5'}`);
+      row.dataset.slot = String(n);
+      const text = el('div', 'flex:1 1 130px;min-width:0');
+      text.append(el('div', '', 'Zoo ' + n + (mine ? ' (playing now)' : '')));
+      text.append(el('div', `font:700 14px ${font}`, info
+        ? `★ ${info.stars} · ${info.habitats} ${info.habitats === 1 ? 'habitat' : 'habitats'} · ${info.animals} ${info.animals === 1 ? 'animal' : 'animals'}`
+        : 'Empty'));
+      row.append(text);
+      if (!mine) {
+        row.append(btn(info ? 'Play' : 'New zoo', '#c9f0b8', () => {
+          playSlot(n);
+          sfx('place');
+          close();
+        }));
+      }
+      if (info) {
+        row.append(sure('Start over', () => {
+          restartSlot(n);
+          sfx('place');
+          if (n === slot) close();
+          else paint();
+        }));
+      }
+      box.append(row);
+    }
+    const tools = el('div', 'display:flex;gap:8px;flex-wrap:wrap');
+    const grow = (b: HTMLButtonElement): HTMLButtonElement => {
+      b.style.flex = '1 1 120px';
+      return b;
+    };
+    tools.append(
+      grow(btn('Save now', '#cfe6ff', () => say(saveGame() ? 'Saved! Zoo ' + slot + ' is safe on this device.' : 'This device would not save. Try "Save to a file".'))),
+      grow(btn('Save to a file', '#fff9ea', () => say(saveToFile() ? 'Look for zoosmash-zoo-' + slot + '.json in your downloads.' : 'This device would not make a file.'))),
+      grow(btn('Load from a file', '#fff9ea', () => loadFromFile(text => {
+        say(text);
+        if (text.startsWith('Loaded')) paint();
+      }))),
+    );
+    box.append(tools, note);
+  };
+  paint();
+  back.onpointerdown = e => {
+    if (e.target === back) close(); // a tap outside closes it
+  };
+  back.appendChild(box);
+  document.body.appendChild(back);
+}
+
+/** Downloads the zoo being played as a file, to carry to another device. */
+function saveToFile(): boolean {
+  try {
+    const url = URL.createObjectURL(new Blob([exportSave(s)], { type: 'application/json' }));
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = 'zoosmash-zoo-' + slot + '.json';
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 5000);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/** Loads a zoo file into the first empty slot, so it never replaces a zoo. */
+function loadFromFile(done: (message: string) => void): void {
+  const input = document.createElement('input');
+  input.type = 'file';
+  input.accept = '.json,application/json';
+  input.onchange = async () => {
+    const file = input.files?.[0];
+    if (!file) return;
+    const raw = await file.text().catch(() => '');
+    done(loadZooText(raw));
+  };
+  input.click();
+}
+
+/** Puts a saved zoo's text into the first empty slot and plays it. Returns a message for the menu. */
+function loadZooText(raw: string): string {
+  const zoo = importSave(raw);
+  if (!zoo) return 'That file is not a Zoosmash zoo.';
+  let free = 0;
+  for (let n = SLOTS; n >= 1; n--) if (n !== slot && !stored(saveKey(n))) free = n;
+  if (!free) return 'No empty slot. Start one over first, then load.';
+  saveGame();
+  slot = free;
+  show(zoo);
+  if (!saveGame()) return 'This device would not save the loaded zoo.';
+  return 'Loaded into Zoo ' + free + '. You are playing it now.';
+}
+
 function uiTap(L: Layout, id: string): void {
   sfx('tap');
   if (id === 'close') {
     v.journal = false;
-    v.resetArmed = 0;
-  } else if (id === 'reset') {
-    if (v.resetArmed > 0) {
-      const muted = s.muted;
-      s = newState((Date.now() | 0) || 1);
-      s.muted = muted;
-      Object.assign(v, { selected: null, tool: 'hand', cat: null, journal: false, resetArmed: 0, tile: base });
-      center();
-    } else {
-      v.resetArmed = 3; // a second tap within three seconds starts a new zoo
-    }
+  } else if (id === 'menu') {
+    openMenu();
+    return;
   } else if (id === 'name') {
     const h = s.habitats.find(h => h.id === v.selected);
     if (h) openNaming(h.name, 'Habitat name', NAMES, name => renameHabitat(s, h.id, name));
@@ -700,7 +911,6 @@ function frame(ts: number): void {
   }
   plot = plotNow;
 
-  if (v.resetArmed > 0) v.resetArmed -= dt;
   if (v.shake > 0) v.shake -= dt;
   if (v.ball && (v.ball.t -= dt) <= 0) v.ball = null;
   if (v.parts.length) {
@@ -732,6 +942,7 @@ setInterval(saveGame, 10000);
 // A small handle for smoke tests.
 (window as unknown as { __zoo: unknown }).__zoo = {
   get state() { return s; }, view: v, layout: () => layout(s, v),
+  get slot() { return slot; }, loadZooText, exportSave: () => exportSave(s),
   sim: { placeHabitat, addAnimal, setFood, addItem, placeStand, placeDecor, setPath, callVet, step, release, careFor, water, scrub, addGear },
 };
 

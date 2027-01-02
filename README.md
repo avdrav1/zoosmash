@@ -57,6 +57,12 @@ This build covers milestones 1 to 8 of the build prompt, except offline support.
 - Events: an escaped monkey to tap, a rainy day, a school trip, and a heat wave. In a heat wave (30 seconds) a habitat with no sprinkler loses a heart and its trough empties four times faster. A heat wave pauses a family meter but does not reset it.
 - Sound effects with a mute button.
 - Twenty-eight goal cards, the pointing-hand guide, and saving to localStorage (version 1 and 2 saves migrate).
+- The zoos menu (the disk button). Three save slots, each with its own zoo:
+  - Play another zoo, or start a new one in an empty slot. The zoo being played is saved first.
+  - Start over: two taps within three seconds, on any slot.
+  - Save now: saves at once and says so. The game also saves by itself after every change.
+  - Save to a file and Load from a file carry a zoo to another device. A loaded zoo goes into the first empty slot, so it never replaces one.
+  - Slot 1 uses the storage key every earlier save used (`zoosmash.save`), so an older zoo turns up as Zoo 1.
 
 ## Pacing
 

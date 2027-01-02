@@ -21,7 +21,6 @@ export interface View {
   page: number; // journal page, when the cards do not fit one screen
   drag: { habId: number; x: number; y: number; ok: boolean } | null;
   hand: { x: number; y: number; down?: boolean } | null; // where the guide hand points
-  resetArmed: number; // seconds left to confirm a new zoo
   // Smash effects. These are for show only and are never saved.
   parts: { x: number; y: number; vx: number; vy: number; t: number; c: string; r: number }[];
   shake: number; // seconds of screen shake left
@@ -48,6 +47,7 @@ export interface Layout {
   barTop: number;
   mapTop: number; // bottom edge of the top controls on a phone, else 0
   star: Btn;
+  menu: Btn;
   book: Btn;
   sound: Btn;
   zoomIn: Btn;
@@ -60,7 +60,7 @@ export interface Layout {
   releaseBtn: Btn | null; // sends a grown, zoo-born animal back to the wild
   news: Box | null; // the "new baby" banner
   journal: {
-    box: Box; close: Btn; reset: Btn; prev: Btn | null; next: Btn | null; page: number; pages: number;
+    box: Box; close: Btn; prev: Btn | null; next: Btn | null; page: number; pages: number;
     cards: (Box & { id: SpeciesId })[];
   } | null;
 }
@@ -282,14 +282,17 @@ export function layout(s: State, v: View): Layout {
   // one row beside the stars on a short screen, one row of their own on a narrow one.
   const row2 = narrow && !flat;
   const row2Y = goal.y + goal.h + 8;
-  const [book, sound, zoomIn, zoomOut] = ['book', 'sound', 'zoomIn', 'zoomOut'].map((id, i): Btn => {
+  // On a phone the five are a little smaller and closer, to leave room beside them.
+  const sg = flat || narrow ? 6 : 8;
+  const sb = flat ? Math.max(36, Math.min(44, (goal.x - (star.x + star.w + 8) - 4 * sg - 8) / 5)) : narrow ? 44 : b48;
+  const [menu, book, sound, zoomIn, zoomOut] = ['menu', 'book', 'sound', 'zoomIn', 'zoomOut'].map((id, i): Btn => {
     const icon = id === 'sound' ? (s.muted ? 'mute' : 'sound') : id;
-    if (flat) return { id, icon, x: star.x + star.w + 8 + i * (b48 + 8), y: 8, w: b48, h: b48 };
-    if (narrow) return { id, icon, x: 8 + i * (b48 + 8), y: row2Y, w: b48, h: b48 };
+    if (flat) return { id, icon, x: star.x + star.w + 8 + i * (sb + sg), y: 8, w: sb, h: sb };
+    if (narrow) return { id, icon, x: 8 + i * (sb + sg), y: row2Y, w: sb, h: sb };
     return { id, icon, x: 8 + (i % 2) * (b48 + 8), y: star.y + star.h + 8 + Math.floor(i / 2) * (b48 + 8), w: b48, h: b48 };
   });
   const event: Box | null = !s.event ? null
-    : row2 ? { x: zoomOut.x + b48 + 8, y: row2Y, w: v.w - (zoomOut.x + b48 + 16), h: b48 }
+    : row2 ? { x: zoomOut.x + sb + 8, y: row2Y, w: v.w - (zoomOut.x + sb + 16), h: sb }
       : { x: goal.x, y: goal.y + goal.h + 10, w: goal.w, h: 44 };
   // Where the map can show without sitting under the top controls.
   const mapTop = row2 ? row2Y + b48 + 8 : flat ? star.y + star.h + 8 : 0;
@@ -340,7 +343,6 @@ export function layout(s: State, v: View): Layout {
     journal = {
       box, page, pages,
       close: { id: 'close', icon: '❌', x: box.x + bw - 62, y: box.y + 8, w: 54, h: 54 },
-      reset: { id: 'reset', icon: '🔄', x: box.x + 10, y: box.y + 8, w: 54, h: 54 },
       prev: foot ? { id: 'prev', icon: 'prev', x: box.x + bw / 2 - 110, y: fy, w: 54, h: 50 } : null,
       next: foot ? { id: 'next', icon: 'next', x: box.x + bw / 2 + 56, y: fy, w: 54, h: 50 } : null,
       cards: all.slice(page * per, page * per + per).map((id, i) => ({
@@ -348,7 +350,7 @@ export function layout(s: State, v: View): Layout {
       })),
     };
   }
-  return { bar, tray, trayBox, barTop, mapTop, star, book, sound, zoomIn, zoomOut, goal, skip, event, panel, nameBtn, releaseBtn, news, journal };
+  return { bar, tray, trayBox, barTop, mapTop, star, menu, book, sound, zoomIn, zoomOut, goal, skip, event, panel, nameBtn, releaseBtn, news, journal };
 }
 
 // ------------------------------------------------------------------ draw
@@ -781,8 +783,6 @@ function drawJournal(ctx: CanvasRenderingContext2D, s: State, v: View, J: NonNul
   }
   card(ctx, J.close);
   sprite(ctx, '❌', J.close.x + J.close.w / 2, J.close.y + J.close.h / 2, J.close.w * 0.5);
-  card(ctx, J.reset, v.resetArmed > 0 ? '#ffb3ae' : '#fff9ea');
-  sprite(ctx, v.resetArmed > 0 ? '❗' : '🔄', J.reset.x + J.reset.w / 2, J.reset.y + J.reset.h / 2, J.reset.w * 0.55);
 
   for (const c of J.cards) {
     const sp = SPECIES[c.id];
@@ -1022,7 +1022,7 @@ export function draw(ctx: CanvasRenderingContext2D, s: State, v: View, L: Layout
     ctx.fillStyle = '#ffb000';
     ctx.fill();
   }
-  for (const bt of [L.book, L.sound, L.zoomIn, L.zoomOut]) {
+  for (const bt of [L.menu, L.book, L.sound, L.zoomIn, L.zoomOut]) {
     card(ctx, bt);
     sprite(ctx, bt.icon, bt.x + bt.w / 2, bt.y + bt.h / 2, bt.w * 0.55);
   }

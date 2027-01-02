@@ -1416,3 +1416,15 @@ Object.assign(ART, {
     person(g, { skin: '#8d5a3b', hair: '#2b2017', shirt: '#2bb3a3', style: 'long', pants: '#6b5b4b' });
   },
 });
+
+// The zoos menu: a floppy disk, for saving, loading, and starting over.
+Object.assign(ART, {
+  menu: (g: G) => {
+    shape(g, '#4d8fe0', [P(-32, -32, 20, -32, 32, -20, 32, 32, -32, 32)]);
+    shape(g, '#e9eef5', [R(-18, -32, 30, 22, 2)], 4);
+    fill(g, '#3a4a63', R(-2, -28, 8, 14, 1.5));
+    shape(g, '#fff', [R(-22, 2, 44, 30, 3)], 4);
+    line(g, '#9aa8bb', 3, -14, 12, 14, 12);
+    line(g, '#9aa8bb', 3, -14, 21, 14, 21);
+  },
+});
