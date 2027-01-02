@@ -222,7 +222,7 @@ function openNaming(current: string, what: string, pool: string[], save: (name: 
       + 'background:#fff9ea;cursor:pointer';
     const c = document.createElement('canvas');
     c.width = c.height = 96;
-    c.style.cssText = 'width:44px;height:44px;display:block;margin:auto';
+    c.style.cssText = 'position:static;width:44px;height:44px;display:block;margin:auto;pointer-events:none';
     const g = c.getContext('2d')!;
     g.translate(48, 48);
     g.scale(0.9, 0.9);
