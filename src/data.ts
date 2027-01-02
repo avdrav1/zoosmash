@@ -83,7 +83,7 @@ export const T = {
   monkeySpeed: 2.5,
   monkeyStars: 10, // at least this many for catching the monkey
   monkeyShare: 0.03, // or this share of the player's stars, if that is more
-  rainSecs: 30,
+  rainSecs: 15,
   rainRun: 1.8, // visitors hurry out this many times faster in the rain
   tripSecs: 60,
   tripRate: 0.5, // spawn interval multiplier during a school trip

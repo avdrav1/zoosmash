@@ -75,7 +75,7 @@ The simulation measures how long the content lasts, not whether it is fun. Its p
 - The drink stand is unlocked from the start.
 - A visitor picks the next store or activity at random, so one across the zoo gets used as much as one by the gate.
 - A visitor who drinks at a stand can be wowed a second time by each habitat.
-- Rain washes the zoo out. Every visitor hurries to the gate, and no new ones arrive until it stops, 30 seconds later. Animals, keepers, and babies carry on.
+- Rain washes the zoo out. Every visitor hurries to the gate, and no new ones arrive until it stops, 15 seconds later. Animals, keepers, and babies carry on.
 - Catching the monkey earns 2 stars. If it is not caught, it leaves with no penalty.
 - A habitat holds at most two toys; a third replaces the oldest.
 - Babies stay small for 5 minutes. Eggs and babies cannot get sick.
