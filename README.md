@@ -16,6 +16,7 @@ This build covers milestones 1 to 8 of the build prompt, except offline support.
 
 - `src/data.ts`: every tuning number, the species, foods, toys, plots, and goal cards.
 - `src/facts.ts`: one journal fact per species. A person should check these before release.
+- `src/quiz.ts`: makes the question on a "Meet the animal" card from the species table.
 - `src/sim.ts`: game state and rules. Never touches the canvas. Advances in 100 ms steps.
 - `src/art.ts`: the drawn art. Each sprite is painted in code inside a 100 x 100 box; there are no image files.
 - `src/view.ts`: layout and drawing. `sprite()` is the one place art is drawn, and falls back to emoji for any icon without art.
@@ -25,10 +26,11 @@ This build covers milestones 1 to 8 of the build prompt, except offline support.
 
 ## What is in the game
 
-- Four biomes (grass, sand, ice, water) and seventeen species, unlocked by lifetime stars. Five are reptiles: tortoise, chameleon, snake, Komodo dragon, and crocodile.
+- Four biomes (grass, sand, ice, water) and twenty-nine species, unlocked by lifetime stars. Five are reptiles: tortoise, chameleon, snake, Komodo dragon, and crocodile. The newest twelve are the koala, kangaroo, parrot, owl, hippo, rhino, seal, sloth, Arctic wolf, tiger, gorilla, and red panda.
+- Meet the animal. The first time a newly unlocked animal is picked from the tray, a card shows its fact and one question with three answers: what it eats, what kind of home it needs, or what its baby is called. The questions are made from the species table in `src/quiz.ts`, so the right answer is always what the game itself uses. A right answer earns 3 percent of the animal's price in stars; a wrong one shows the right answer and costs nothing. The card never blocks the animal, and the two free starter animals have none.
 - The smash tool: a wrecking ball that knocks down paths, stands, and decorations in one hit and a habitat in three.
 - Habitat names: tap a habitat, tap its name tag, then type a name (up to 14 letters) or roll the dice for a random one. The name shows on a sign on the fence.
-- Zookeepers arrive as the zoo grows and stay for good. A poop scooper comes for every three habitats (up to four), a feeder for every five (up to three), and a groomer for every four (up to three). Feeders top up water troughs and food bowls, but only a bowl whose food the player has already chosen. Groomers wash muddy animals; their washes earn no stars.
+- Zookeepers arrive as the zoo grows and stay for good. A poop scooper comes for every three habitats (up to nine), a feeder for every five (up to six), and a groomer for every four (up to seven). Feeders top up water troughs and food bowls, but only a bowl whose food the player has already chosen. Groomers wash muddy animals; their washes earn no stars.
 - Zoom: pinch with two fingers, scroll with a mouse or trackpad, or use the plus and minus buttons. Zoom keeps the spot under the fingers in place. It goes out until the whole zoo fits and in to 1.75 times normal, and zooms out to show new land when a plot unlocks.
 - Phone layouts. Upright, the build bar wraps onto two rows of large buttons and the small buttons get their own row. On its side, the small buttons sit beside the star count and the habitat panel shares a row with its name tag. The journal shows as many readable cards as fit and pages through the rest.
 - Animal names. Every animal gets a name when it arrives or is born, with no repeats inside a habitat. Tap a habitat to see name tags on its animals, then tap a tag to rename that animal. Animals in older saves are given names on load.
@@ -44,7 +46,7 @@ This build covers milestones 1 to 8 of the build prompt, except offline support.
 - Paths, and visitors with wow / thirsty / lost bubbles.
 - Four stores (drinks, ice cream, popcorn, gift shop) and four activities (playground, face painting, carousel, bouncy castle). Between habitats a visitor stops at up to two of them, never the same kind twice, and each stop earns a star. Only a drink quenches thirst.
 - The zoo grows in four steps as lifetime stars pass the prices in `PLOTS`.
-- Families. Two grown animals that both hold three hearts fill a family meter; when it is full, young arrive, if the habitat has room (six animals at most).
+- Families. Two grown animals that both hold three hearts fill a family meter; when it is full, young arrive, if the habitat has room. A family stops at four animals, the crowding limit, so it never crowds its own habitat; release one to make room for more young.
   - Each species has its own wait and litter size: meerkats have two or three quickly, an elephant has one after five minutes.
   - Birds and reptiles lay eggs in a nest, which hatch later and only warm while the habitat has two hearts. Mammals have live young.
   - A baby gets a name, shown on a "New foal: Biscuit" banner that teaches the word for that species' young. Tap the banner to rename it.
@@ -66,10 +68,10 @@ This build covers milestones 1 to 8 of the build prompt, except offline support.
 
 ## Pacing
 
-Every unlock price was fitted with a simulated player, so that something new opens about once a minute and the last unlock (the panda, 9,200 stars) arrives at about 30 minutes.
+Every unlock price was fitted with a simulated player, so that something new opens about once a minute and the last unlock (the panda, 14,100 stars) arrives at about 40 minutes.
 
     npx vite-node scripts/pacing.ts           # report for three kinds of player
-    npx vite-node scripts/pacing.ts tune 30   # refit the prices for a 30-minute run
+    npx vite-node scripts/pacing.ts tune 40   # refit the prices for a 40-minute run
 
 Run the report after any change to how stars are earned or to what can be unlocked, and refit if the numbers drift. What keeps the curve steady:
 

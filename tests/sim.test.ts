@@ -5,8 +5,10 @@ import {
   addItem, scoop, callVet, smashAt, placeDecor, boosted, renameHabitat, hearts, baseHearts, exportSave, importSave, reachableHabitats,
   goalProgress, skipGoal, canPlaceHabitat, bounds, isBaby, catchMonkey, nextUnlock,
   careFor, release, releasable, renameAnimal,
-  water, scrub, addGear, troubles, wildReady, releasePrize,
+  water, scrub, addGear, troubles, wildReady, releasePrize, unmet, meet, quizPrize,
 } from '../src/sim';
+import { FACTS } from '../src/facts';
+import { quizFor, withArticle, FOOD_WORD, HOME_WORD } from '../src/quiz';
 import { SPECIES, SHOPS, BIOMES, PLOTS, FOODS, ITEMS, GEAR } from '../src/data';
 import type { SpeciesId } from '../src/data';
 import type { State } from '../src/sim';
@@ -1230,5 +1232,144 @@ describe('care save migration', () => {
     expect(hearts(h, h.animals[0])).toBe(3);
     run(loaded, 5); // and the zoo runs on
     expect(loaded.habitats[0].water).toBeLessThan(T.waterSecs);
+  });
+});
+
+describe('twelve more animals', () => {
+  const NEW: SpeciesId[] = ['tiger', 'hippo', 'rhino', 'kangaroo', 'koala', 'sloth', 'gorilla', 'parrot', 'owl', 'seal', 'wolf', 'redpanda'];
+
+  it('gives every species a fact, a food and toy that exist, and a baby word', () => {
+    expect(Object.keys(SPECIES).length).toBe(29);
+    for (const id of Object.keys(SPECIES) as SpeciesId[]) {
+      const sp = SPECIES[id];
+      expect(FACTS[id].length).toBeGreaterThan(10);
+      expect(FOODS[sp.food]).toBeTruthy();
+      expect(BIOMES[sp.biome]).toBeTruthy();
+      if (sp.friend !== 'buddy') expect(ITEMS[sp.friend]).toBeTruthy();
+      expect(sp.baby.length).toBeGreaterThan(2);
+      expect(sp.young === 'egg' ? sp.hatch > 0 : sp.hatch === 0).toBe(true);
+    }
+  });
+
+  it('can bring each new animal to three hearts', () => {
+    for (const id of NEW) {
+      const sp = SPECIES[id];
+      const s = newState();
+      s.stars = 1e6;
+      const hid = placeHabitat(s, 13, 22, sp.biome);
+      expect(addAnimal(s, hid, id)).toBe(true);
+      addAnimal(s, hid, id);
+      setFood(s, hid, sp.food);
+      if (sp.friend !== 'buddy') addItem(s, hid, sp.friend);
+      expect(hearts(s.habitats[0], s.habitats[0].animals[0])).toBe(3);
+    }
+  });
+
+  it('prices every unlock differently, in rising order of the ladder', () => {
+    const prices = Object.values(SPECIES).map(o => o.unlock).filter(n => n > 0);
+    expect(new Set(prices).size).toBe(prices.length);
+    expect(SPECIES.panda.unlock).toBe(Math.max(...prices));
+  });
+});
+
+describe('meet the animal', () => {
+  const seeded = (n: number) => () => ((n = (n * 16807) % 2147483647) / 2147483647);
+
+  it('makes a question with three different answers, one of them right, for every species', () => {
+    for (const id of Object.keys(SPECIES) as SpeciesId[]) {
+      const sp = SPECIES[id];
+      const kinds = new Set<string>();
+      for (let seed = 1; seed < 40; seed++) {
+        const q = quizFor(id, seeded(seed * 7919));
+        kinds.add(q.kind);
+        expect(q.options.length).toBe(3);
+        expect(new Set(q.options.map(o => o.label)).size).toBe(3);
+        const right = q.options[q.answer].label;
+        if (q.kind === 'food') expect(right).toBe(FOOD_WORD[sp.food]);
+        else if (q.kind === 'home') expect(right).toBe(HOME_WORD[sp.biome]);
+        else expect(right.toLowerCase()).toBe(sp.baby);
+      }
+      expect(kinds.size).toBe(3); // all three kinds of question come up
+    }
+  });
+
+  it('puts the right answer in different places', () => {
+    const spots = new Set<number>();
+    for (let seed = 1; seed < 60; seed++) spots.add(quizFor('lion', seeded(seed * 104729)).answer);
+    expect(spots.size).toBe(3);
+  });
+
+  it('writes its questions in plain grammar', () => {
+    expect(withArticle('owl')).toBe('an owl');
+    expect(withArticle('tiger')).toBe('a tiger');
+    expect(withArticle('wolf')).toBe('an Arctic wolf');
+    expect(withArticle('komodo')).toBe('a Komodo dragon');
+    expect(withArticle('redpanda')).toBe('a red panda');
+  });
+
+  it('pays for a right answer once, and nothing for a wrong one', () => {
+    const s = newState();
+    s.stars = SPECIES.tiger.unlock;
+    s.seenStars = s.stars;
+    expect(unmet(s, 'tiger')).toBe(true);
+    const before = s.stars;
+    expect(meet(s, 'tiger', true)).toBe(quizPrize('tiger'));
+    expect(s.stars).toBe(before + Math.max(T.quizStars, Math.round(SPECIES.tiger.unlock * T.quizShare)));
+    expect(unmet(s, 'tiger')).toBe(false);
+    expect(meet(s, 'tiger', true)).toBe(0); // only once
+    expect(meet(s, 'lion', false)).toBe(0);
+    expect(s.met).toEqual(['tiger', 'lion']);
+    expect(s.stars).toBe(before + quizPrize('tiger'));
+  });
+
+  it('has no card for the free starter animals or for a locked animal', () => {
+    const s = newState();
+    expect(unmet(s, 'zebra')).toBe(false);
+    expect(unmet(s, 'giraffe')).toBe(false);
+    expect(meet(s, 'panda', true)).toBe(0); // still locked
+    expect(s.met).toEqual([]);
+  });
+
+  it('never blocks placing an animal whose card is unanswered', () => {
+    const s = newState();
+    s.stars = SPECIES.lion.unlock;
+    const id = placeHabitat(s, 13, 22, 'grass');
+    expect(addAnimal(s, id, 'lion')).toBe(true);
+    expect(unmet(s, 'lion')).toBe(true);
+  });
+
+  it('counts species already in an older zoo as met', () => {
+    const { s } = zebraZoo();
+    s.stars = 1e6;
+    const id = placeHabitat(s, 9, 22, 'grass');
+    addAnimal(s, id, 'lion');
+    s.journal.push('monkey');
+    const old = JSON.parse(exportSave(s));
+    delete old.state.met;
+    const loaded = importSave(JSON.stringify(old))!;
+    expect(loaded.met.sort()).toEqual(['lion', 'monkey', 'zebra']);
+    expect(unmet(loaded, 'lion')).toBe(false);
+    expect(unmet(loaded, 'tiger')).toBe(true);
+  });
+});
+
+describe('families and room', () => {
+  it('never grows a family past the crowding limit', () => {
+    const s = newState(11);
+    s.stars = 1e6; s.seenStars = 1e6; s.goal = 99; s.eventT = 9999;
+    const id = placeHabitat(s, 13, 22, 'sand');
+    addAnimal(s, id, 'meerkat');
+    addAnimal(s, id, 'meerkat');
+    setFood(s, id, 'bugs');
+    addItem(s, id, 'tunnel');
+    const h = s.habitats[0];
+    let most = 0;
+    for (let i = 0; i < (SPECIES.meerkat.wait * 6 + T.babyGrow) * 10; i++) {
+      h.bowl = T.bowlSecs; h.water = T.waterSecs; h.poops = []; for (const a of h.animals) a.muddy = false;
+      step(s);
+      most = Math.max(most, h.animals.length);
+      expect(troubles(h).crowded).toBe(false);
+    }
+    expect(most).toBe(T.crowdAt);
   });
 });

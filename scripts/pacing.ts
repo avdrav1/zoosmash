@@ -16,25 +16,29 @@ interface Bot {
   refillBelow: number; // refills a bowl when it has this many seconds left
   catchMonkey: number; // chance of catching each monkey
   extras: boolean; // builds stores and decorations
+  quiz: number; // chance of answering a "Meet the animal" card right
 }
 
-const YOUNG: Bot = { name: 'Young player (an action every 10 s)', secsPerAction: 10, refillBelow: 0, catchMonkey: 0.4, extras: true };
+const YOUNG: Bot = { name: 'Young player (an action every 10 s)', secsPerAction: 10, refillBelow: 0, catchMonkey: 0.4, extras: true, quiz: 0.6 };
 const BOTS: Bot[] = [
   YOUNG,
-  { name: 'Keen player (an action every 4 s)', secsPerAction: 4, refillBelow: 20, catchMonkey: 0.8, extras: true },
-  { name: 'Animals only (an action every 10 s, no stores or decorations)', secsPerAction: 10, refillBelow: 0, catchMonkey: 0.4, extras: false },
+  { name: 'Keen player (an action every 4 s)', secsPerAction: 4, refillBelow: 20, catchMonkey: 0.8, extras: true, quiz: 0.9 },
+  { name: 'Animals only (an action every 10 s, no stores or decorations)', secsPerAction: 10, refillBelow: 0, catchMonkey: 0.4, extras: false, quiz: 0.6 },
 ];
 
 // Every price the player works toward, in the order it should open.
 const LADDER: [string, { unlock: number } | { stars: number }][] = [
   ['pine tree', DECOR.pine], ['lion', SPECIES.lion], ['ice cream', SHOPS.icecream], ['lamp', DECOR.lamp],
   ['playground', SHOPS.playground], ['land 2', PLOTS[1]], ['meerkat', SPECIES.meerkat], ['monkey', SPECIES.monkey],
-  ['tortoise', SPECIES.tortoise], ['popcorn', SHOPS.snack], ['camel', SPECIES.camel], ['flag', DECOR.flag],
-  ['chameleon', SPECIES.chameleon], ['face painting', SHOPS.facepaint], ['land 3', PLOTS[2]], ['elephant', SPECIES.elephant],
-  ['gift shop', SHOPS.gift], ['penguin', SPECIES.penguin], ['carousel', SHOPS.carousel], ['snake', SPECIES.snake],
-  ['fountain', DECOR.fountain], ['polar bear', SPECIES.polarbear], ['bouncy castle', SHOPS.bouncy], ['land 4', PLOTS[3]],
-  ['otter', SPECIES.otter], ['flamingo', SPECIES.flamingo], ['Komodo dragon', SPECIES.komodo], ['crocodile', SPECIES.crocodile],
-  ['land 5', PLOTS[4]], ['panda', SPECIES.panda],
+  ['koala', SPECIES.koala], ['tortoise', SPECIES.tortoise], ['popcorn', SHOPS.snack], ['kangaroo', SPECIES.kangaroo],
+  ['land 3', PLOTS[2]], ['camel', SPECIES.camel], ['flag', DECOR.flag], ['parrot', SPECIES.parrot],
+  ['chameleon', SPECIES.chameleon], ['face painting', SHOPS.facepaint], ['owl', SPECIES.owl], ['land 4', PLOTS[3]],
+  ['elephant', SPECIES.elephant], ['gift shop', SHOPS.gift], ['hippo', SPECIES.hippo], ['rhino', SPECIES.rhino],
+  ['penguin', SPECIES.penguin], ['carousel', SHOPS.carousel], ['seal', SPECIES.seal], ['snake', SPECIES.snake],
+  ['fountain', DECOR.fountain], ['sloth', SPECIES.sloth], ['polar bear', SPECIES.polarbear], ['bouncy castle', SHOPS.bouncy],
+  ['Arctic wolf', SPECIES.wolf], ['otter', SPECIES.otter], ['tiger', SPECIES.tiger], ['flamingo', SPECIES.flamingo],
+  ['land 5', PLOTS[4]], ['gorilla', SPECIES.gorilla], ['Komodo dragon', SPECIES.komodo], ['crocodile', SPECIES.crocodile],
+  ['red panda', SPECIES.redpanda], ['panda', SPECIES.panda],
 ];
 const price = (o: { unlock: number } | { stars: number }) => ('unlock' in o ? o.unlock : o.stars);
 const setPrice = (o: { unlock: number } | { stars: number }, n: number) => { if ('unlock' in o) o.unlock = n; else o.stars = n; };
@@ -47,13 +51,16 @@ const ROADS: [number, number][][] = [
   [...pts(range(9, 20), 25), ...col(14, range(26, 28))],
   pts([...range(5, 8), ...range(21, 24)], 25),
   [...col(14, range(19, 24)), ...pts(range(5, 24), 19)],
-  [...col(14, range(13, 18)), ...pts(range(5, 24), 13), ...pts(range(0, 4), 25)],
+  [...col(14, range(13, 18)), ...pts(range(0, 29), 13), ...pts([...range(0, 4), ...range(25, 29)], 25), ...pts([...range(0, 4), ...range(25, 29)], 19)],
+  [...col(14, range(8, 12)), ...pts(range(0, 29), 7)],
 ];
 const SLOTS: [number, number, number][] = [ // x, y, land index
   [9, 21, 0], [15, 21, 0], [9, 26, 0], [16, 26, 0],
   [5, 21, 1], [20, 21, 1], [5, 26, 1], [20, 26, 1],
   [5, 15, 2], [9, 15, 2], [15, 15, 2], [20, 15, 2],
   [5, 9, 3], [9, 9, 3], [15, 9, 3], [20, 9, 3], [0, 21, 3],
+  [25, 21, 3], [0, 15, 3], [25, 15, 3], [0, 9, 3], [25, 9, 3], [0, 26, 3], [25, 26, 3],
+  [0, 3, 4], [5, 3, 4], [9, 3, 4], [15, 3, 4], [20, 3, 4], [25, 3, 4],
 ];
 const SHOP_SPOTS: [number, number, number][] = [[13, 26, 0], [15, 26, 0], [13, 27, 0], [15, 27, 0], [13, 28, 0], [15, 28, 0], [13, 23, 2], [13, 22, 2]];
 const reserved = new Set<string>();
@@ -118,6 +125,7 @@ export function run(bot: Bot, minutes: number) {
         const sp = SPECIES[next];
         const hid = sim.placeHabitat(s, slot[0], slot[1], sp.biome);
         if (hid) {
+          sim.meet(s, next, roll() < bot.quiz); // the "Meet the animal" card
           sim.addAnimal(s, hid, next);
           sim.addAnimal(s, hid, next);
           sim.setFood(s, hid, sp.food);

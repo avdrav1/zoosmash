@@ -1428,3 +1428,247 @@ Object.assign(ART, {
     line(g, '#9aa8bb', 3, -14, 21, 14, 21);
   },
 });
+
+// ------------------------------------------------- twelve more animals
+
+/** A small smile under a nose, for animals seen from the front. */
+function smile(g: G, x: number, y: number, r = 4): void {
+  g.strokeStyle = '#2a1d14';
+  g.lineWidth = 1.8;
+  g.lineCap = 'round';
+  g.beginPath();
+  g.arc(x, y, r, 0.2 * Math.PI, 0.8 * Math.PI);
+  g.stroke();
+}
+
+function tiger(g: G): void {
+  const O = '#f59a3c', D = '#3a2a20', W = '#fff4e0';
+  twoTone(g, O, 8, 4, () => {
+    g.moveTo(-28, 6);
+    g.quadraticCurveTo(-48, 4, -42, -16);
+  });
+  line(g, D, 4, -45, -6, -40, -4);
+  line(g, D, 4, -44, -14, -40, -16);
+  shape(g, '#dd8430', [R(-16, 16, 9, 22, 4), R(10, 16, 9, 22, 4)]);
+  shape(g, O, [E(10, -24, 6, 6), E(34, -24, 6, 6)], 4);
+  fill(g, '#f7b6c2', E(10, -24, 2.8, 2.8), E(34, -24, 2.8, 2.8));
+  const body = E(-6, 10, 26, 16), l1 = R(-26, 16, 11, 23, 5), l2 = R(0, 16, 11, 23, 5), head = E(22, -10, 17, 15);
+  shape(g, O, [body, l1, l2, head]);
+  clip(g, [body, l1, l2], () => {
+    for (const x of [-24, -14, -4, 6]) line(g, D, 4, x, -8, x - 4, 8);
+    for (const x of [-26, 0]) for (const y of [26, 33]) line(g, D, 3, x, y, x + 6, y);
+  });
+  clip(g, [head], () => {
+    line(g, D, 3.5, 16, -26, 18, -19);
+    line(g, D, 3.5, 23, -27, 23, -20);
+    line(g, D, 3.5, 30, -26, 28, -19);
+    line(g, D, 3, 5, -10, 10, -9);
+    line(g, D, 3, 39, -10, 34, -9);
+  });
+  fill(g, W, E(22, -3, 10, 7));
+  fill(g, '#e8748a', P(18.5, -8, 25.5, -8, 22, -4));
+  smile(g, 19.4, -3, 2.8);
+  smile(g, 24.6, -3, 2.8);
+  eye(g, 15, -14, 2.8);
+  eye(g, 29, -14, 2.8);
+  blush(g, 10, -5);
+}
+
+function hippo(g: G): void {
+  const H = '#a391b0', D = '#8a7898', L = '#c6b6d0';
+  shape(g, D, [R(-18, 18, 11, 18, 5), R(8, 18, 11, 18, 5)]);
+  shape(g, H, [E(8, -22, 4.5, 5.5), E(22, -24, 4.5, 5.5)], 4);
+  fill(g, '#f7b6c2', E(8, -22, 2, 2.8), E(22, -24, 2, 2.8));
+  shape(g, H, [E(-8, 8, 30, 19), R(-30, 18, 13, 20, 6), R(-2, 18, 13, 20, 6), E(18, -8, 17, 15), E(32, 2, 16, 12)]);
+  fill(g, L, E(33, 4, 12, 8));
+  fill(g, '#5e4f6b', E(29, -3, 2, 2.6), E(38, -3, 2, 2.6));
+  fill(g, '#fff', R(26, 9, 4, 5, 1), R(36, 9, 4, 5, 1));
+  eye(g, 15, -13, 2.8);
+  blush(g, 9, -4);
+}
+
+function rhino(g: G): void {
+  const Gy = '#a3a7ae', D = '#878c95', C = '#f3e6c8';
+  line(g, INK, 4, -32, 0, -40, 8);
+  shape(g, D, [R(-17, 16, 10, 22, 5), R(9, 16, 10, 22, 5)]);
+  shape(g, Gy, [E(10, -24, 4.5, 7, -0.3)], 4);
+  shape(g, C, [P(33, -10, 42, -30, 39, -6)], 4);
+  shape(g, C, [P(26, -14, 30, -24, 31, -12)], 3.5);
+  shape(g, Gy, [E(-6, 8, 29, 18), R(-28, 16, 12, 23, 6), R(0, 16, 12, 23, 6), E(22, -6, 19, 14)]);
+  line(g, D, 2.5, -8, -8, -10, 20);
+  fill(g, '#5f646d', E(38, -3, 1.6, 2.2));
+  eye(g, 20, -10, 2.8);
+  smile(g, 33, 2, 3.5);
+  blush(g, 14, -1);
+}
+
+function kangaroo(g: G): void {
+  const T = '#c98b5a', L = '#f1d6b4', D = '#a9713f';
+  shape(g, T, [P(-14, 22, -44, 34, -46, 40, -10, 34)]);
+  shape(g, D, [E(6, 38, 16, 5)], 4);
+  shape(g, T, [E(6, -34, 4.5, 11, -0.25), E(18, -35, 4.5, 11, 0.2)], 4);
+  fill(g, '#f7b6c2', E(6, -34, 2, 7, -0.25), E(18, -35, 2, 7, 0.2));
+  shape(g, T, [E(-4, 12, 18, 24, 0.3), E(-2, 28, 12, 10), E(12, -14, 13, 12), E(24, -10, 8, 6)]);
+  fill(g, L, E(0, 14, 10, 16, 0.3));
+  shape(g, D, [E(12, 6, 4, 9, -0.8)], 4);
+  line(g, '#8a5a30', 2.5, -5, 16, 5, 16);
+  fill(g, '#2a1d14', E(30, -11, 2.4, 2));
+  eye(g, 15, -17, 2.8);
+  blush(g, 10, -9);
+}
+
+function koala(g: G): void {
+  const Gy = '#a7adb7', L = '#e9ecf1', D = '#878e9a';
+  shape(g, Gy, [E(-22, -24, 13, 13), E(22, -24, 13, 13)]);
+  fill(g, L, E(-22, -24, 7.5, 7.5), E(22, -24, 7.5, 7.5));
+  shape(g, D, [E(-13, 36, 9, 6), E(13, 36, 9, 6)], 4);
+  shape(g, Gy, [E(-19, 12, 7, 13, 0.3), E(19, 12, 7, 13, -0.3), E(0, 16, 19, 21)]);
+  fill(g, L, E(0, 20, 11, 13));
+  shape(g, Gy, [E(0, -16, 22, 19)]);
+  shape(g, '#2f2f38', [E(0, -10, 6, 8.5)], 3);
+  fill(g, 'rgba(255,255,255,0.45)', E(-1.5, -14, 2, 2.5));
+  eye(g, -10, -18, 3);
+  eye(g, 10, -18, 3);
+  blush(g, -15, -8);
+  blush(g, 15, -8);
+}
+
+function sloth(g: G): void {
+  const B = '#a88a6a', F = '#f1e0c2', D = '#6e5540';
+  // Long arms up, as if hanging from a branch.
+  shape(g, '#8a6b3f', [R(-44, -44, 88, 9, 4)], 4);
+  shape(g, B, [E(-24, -16, 7, 24, 0.25), E(24, -16, 7, 24, -0.25)]);
+  for (const x of [-32, -28, -24]) line(g, '#fff8e8', 3, x, -42, x + 1, -34);
+  for (const x of [24, 28, 32]) line(g, '#fff8e8', 3, x, -42, x - 1, -34);
+  shape(g, B, [E(-10, 36, 8, 6), E(10, 36, 8, 6)], 4);
+  shape(g, B, [E(0, 18, 18, 21)]);
+  shape(g, B, [E(0, -8, 19, 16)]);
+  fill(g, F, E(0, -6, 15, 12));
+  fill(g, D, E(-8, -8, 6.5, 4, 0.5), E(8, -8, 6.5, 4, -0.5));
+  fill(g, '#2a1d14', E(-7, -8, 2.2, 2.4), E(7, -8, 2.2, 2.4));
+  fill(g, '#fff', E(-6.3, -9, 0.8, 0.8), E(7.7, -9, 0.8, 0.8));
+  fill(g, '#3a2a20', E(0, -3, 3, 2.2));
+  smile(g, 0, -1, 5);
+}
+
+function gorilla(g: G): void {
+  const D = '#3b3d46', Gy = '#6f7280', L = '#8d909e';
+  shape(g, D, [E(-14, 37, 10, 6), E(14, 37, 10, 6)], 4);
+  shape(g, D, [E(-24, 12, 9, 22, 0.15), E(24, 12, 9, 22, -0.15), E(0, 14, 22, 23)]);
+  fill(g, Gy, E(0, 16, 13, 14));
+  shape(g, Gy, [E(-24, 32, 8, 6), E(24, 32, 8, 6)], 4);
+  shape(g, D, [E(0, -26, 14, 10), E(0, -16, 18, 16)]);
+  shape(g, Gy, [E(-17, -16, 4, 5), E(17, -16, 4, 5)], 3);
+  fill(g, Gy, E(0, -13, 13, 12));
+  fill(g, L, E(0, -6, 9, 6.5));
+  line(g, D, 4, -9, -19, 9, -19);
+  fill(g, '#2a1d14', E(-5.5, -15, 2.2, 2.6), E(5.5, -15, 2.2, 2.6));
+  fill(g, '#fff', E(-4.8, -16, 0.8, 0.8), E(6.2, -16, 0.8, 0.8));
+  fill(g, '#2a1d14', E(-2.2, -8, 1.4, 1.8), E(2.2, -8, 1.4, 1.8));
+  smile(g, 0, -6, 4.5);
+}
+
+function parrot(g: G): void {
+  const Rd = '#e5484d', Bl = '#3b82f6', Y = '#ffd23f';
+  shape(g, Bl, [P(-6, 26, 0, 46, 6, 26)], 4);
+  shape(g, Rd, [P(-12, 26, -9, 42, -2, 26), P(2, 26, 9, 42, 12, 26)], 4);
+  shape(g, '#8d99ab', [E(-7, 34, 6, 3.5), E(7, 34, 6, 3.5)], 3);
+  const wingL = E(-19, 8, 8, 18, 0.25), wingR = E(19, 8, 8, 18, -0.25);
+  shape(g, Rd, [E(0, 8, 19, 25), E(0, -22, 16, 15)]);
+  shape(g, Y, [wingL, wingR]);
+  clip(g, [wingL, wingR], () => fill(g, Bl, R(-30, 10, 60, 20, 0)));
+  fill(g, '#fff', E(-6, -23, 6.5, 6), E(6, -23, 6.5, 6));
+  shape(g, '#f3e6c8', [P(-5, -18, 5, -18, 3, -8, 0, -5, -3, -8)], 3.5);
+  fill(g, '#5f646d', P(-3, -9, 3, -9, 0, -5));
+  eye(g, -6, -23, 2.6);
+  eye(g, 6, -23, 2.6);
+  blush(g, -11, -15);
+  blush(g, 11, -15);
+}
+
+function owl(g: G): void {
+  const B = '#9b7146', L = '#ecd9b6', D = '#6e4f2e';
+  shape(g, '#ff9f1c', [E(-8, 38, 7, 4), E(8, 38, 7, 4)], 4);
+  shape(g, B, [P(-18, -30, -16, -44, -6, -34), P(18, -30, 16, -44, 6, -34)], 4);
+  const wingL = E(-20, 10, 7, 18, 0.2), wingR = E(20, 10, 7, 18, -0.2), body = E(0, 8, 21, 28);
+  shape(g, B, [body, E(0, -18, 21, 18)]);
+  clip(g, [body], () => {
+    fill(g, L, E(0, 16, 13, 20));
+    for (const [x, y] of [[-5, 8], [5, 8], [0, 16], [-5, 24], [5, 24]]) line(g, D, 2.5, x - 2.5, y, x, y + 3, x + 2.5, y);
+  });
+  shape(g, D, [wingL, wingR], 4);
+  shape(g, L, [E(-9, -19, 9.5, 9.5), E(9, -19, 9.5, 9.5)], 3);
+  fill(g, '#ffd23f', E(-9, -19, 6, 6), E(9, -19, 6, 6));
+  fill(g, '#2a1d14', E(-9, -19, 3.4, 3.6), E(9, -19, 3.4, 3.6));
+  fill(g, '#fff', E(-7.8, -20.4, 1.2, 1.2), E(10.2, -20.4, 1.2, 1.2));
+  shape(g, '#ff9f1c', [P(-3.5, -13, 3.5, -13, 0, -6)], 3);
+}
+
+function seal(g: G): void {
+  const S = '#8e9bab', L = '#c9d2dd', D = '#74808f';
+  shape(g, D, [P(-30, 16, -48, 8, -44, 20, -48, 30, -30, 24)], 4);
+  const body: PathFn = g2 => {
+    g2.moveTo(-34, 22);
+    g2.quadraticCurveTo(-30, 2, -4, 0);
+    g2.quadraticCurveTo(10, -2, 12, -18);
+    g2.quadraticCurveTo(14, -36, 28, -34);
+    g2.quadraticCurveTo(42, -32, 40, -16);
+    g2.quadraticCurveTo(38, 10, 22, 26);
+    g2.quadraticCurveTo(4, 34, -34, 28);
+    g2.closePath();
+  };
+  shape(g, S, [body]);
+  clip(g, [body], () => fill(g, L, E(16, 18, 18, 14), E(32, -12, 8, 12)));
+  shape(g, D, [E(6, 28, 13, 5, 0.2)], 4);
+  fill(g, L, E(35, -18, 7, 5.5));
+  fill(g, '#2a1d14', E(39, -21, 2.8, 2.2));
+  line(g, INK, 1.2, 36, -16, 46, -14);
+  line(g, INK, 1.2, 36, -17, 46, -19);
+  eye(g, 27, -24, 3);
+  blush(g, 22, -15);
+}
+
+function wolf(g: G): void {
+  const W = '#f3f5f9', S = '#cfd6e2', D = '#aab3c2';
+  shape(g, W, [P(-26, 2, -46, -8, -48, 6, -40, 16, -26, 12)]);
+  fill(g, S, P(-40, -3, -46, -7, -47, 4));
+  shape(g, D, [R(-16, 16, 9, 22, 4), R(10, 16, 9, 22, 4)]);
+  shape(g, W, [P(8, -18, 10, -38, 20, -24), P(24, -24, 33, -38, 36, -18)], 4);
+  fill(g, '#f7b6c2', P(11, -22, 12, -32, 17, -25), P(27, -25, 32, -32, 33, -21));
+  shape(g, W, [E(-6, 10, 26, 15), R(-26, 16, 11, 23, 5), R(0, 16, 11, 23, 5), E(22, -10, 15, 13), P(28, -12, 44, -6, 42, 0, 28, 2)]);
+  fill(g, S, E(-8, 2, 18, 7));
+  fill(g, '#2a1d14', E(42, -5, 3, 2.4));
+  line(g, INK, 1.6, 34, 0, 40, 0);
+  eye(g, 23, -13, 2.8);
+  blush(g, 16, -5);
+}
+
+function redpanda(g: G): void {
+  const Rd = '#c8552b', D = '#3a2a24', W = '#fff4e6', L = '#e9884f';
+  // A thick ringed tail curls up at the side.
+  const tail: PathFn = g2 => {
+    g2.moveTo(12, 30);
+    g2.quadraticCurveTo(44, 36, 42, 8);
+    g2.quadraticCurveTo(41, -4, 32, -2);
+    g2.quadraticCurveTo(34, 18, 14, 18);
+    g2.closePath();
+  };
+  shape(g, Rd, [tail]);
+  clip(g, [tail], () => {
+    for (const [x, y] of [[38, 2], [39, 14], [32, 24], [20, 24]]) fill(g, L, E(x, y, 4, 7, x > 34 ? 0 : 1.2));
+  });
+  shape(g, Rd, [P(-22, -22, -22, -40, -8, -30), P(22, -22, 22, -40, 8, -30)], 4);
+  fill(g, W, P(-19, -26, -19, -35, -12, -29), P(19, -26, 19, -35, 12, -29));
+  shape(g, D, [E(-12, 36, 9, 6), E(10, 36, 9, 6)], 4);
+  shape(g, D, [E(-18, 12, 7, 13, 0.3), E(18, 12, 7, 13, -0.3)], 4);
+  shape(g, Rd, [E(0, 16, 17, 20)]);
+  fill(g, D, E(0, 22, 10, 12));
+  shape(g, Rd, [E(0, -16, 21, 17)]);
+  fill(g, W, E(-13, -9, 7, 6), E(13, -9, 7, 6), E(0, -8, 8, 7), E(-8, -24, 3.5, 2.5), E(8, -24, 3.5, 2.5));
+  fill(g, '#2a1d14', E(0, -11, 3, 2.2));
+  smile(g, 0, -9, 4);
+  eye(g, -8, -17, 2.8);
+  eye(g, 8, -17, 2.8);
+}
+
+Object.assign(ART, { tiger, hippo, rhino, kangaroo, koala, sloth, gorilla, parrot, owl, seal, wolf, redpanda });

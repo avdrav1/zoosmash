@@ -6,13 +6,15 @@ import {
   newState, step, exportSave, importSave, habitatAt, canPlaceHabitat, placeHabitat, moveHabitat,
   setPath, placeStand, placeDecor, addAnimal, setFood, refill, addItem, scoop, callVet, smashAt, skipGoal,
   reachableHabitats, key, bounds, catchMonkey, renameHabitat, careFor, release, renameAnimal,
-  water, scrub, addGear, canRelease, releasePrize,
+  water, scrub, addGear, canRelease, releasePrize, unmet, meet, quizPrize,
 } from './sim';
 import type { State } from './sim';
 import { draw, layout, setDpr, catOf, animalAt, animalSpot } from './view';
 import type { View, Layout, Box } from './view';
 import { play, unlockAudio } from './audio';
 import { ART } from './art';
+import { FACTS } from './facts';
+import { quizFor, inSentence } from './quiz';
 
 // Three zoos can be kept side by side. The first keeps the key every earlier
 // save used, so a zoo from before there were slots turns up as Zoo 1.
@@ -313,6 +315,94 @@ function openNaming(
   if (window.matchMedia?.('(pointer: fine)').matches) input.focus();
 }
 
+// ------------------------------------------------------- meet the animal
+
+/** A small canvas with one piece of art on it, for use in HTML. */
+function artCanvas(icon: string, px: number): HTMLCanvasElement {
+  const c = document.createElement('canvas');
+  c.width = c.height = px * 2;
+  c.style.cssText = `position:static;width:${px}px;height:${px}px;display:block;margin:0 auto;pointer-events:none;flex:none`;
+  const g = c.getContext('2d')!;
+  g.translate(px, px);
+  g.scale((px * 2) / 110, (px * 2) / 110);
+  ART[icon]?.(g);
+  return c;
+}
+
+/**
+ * The "Meet the animal" card: a fact and one question about a species the
+ * player has just unlocked. A right answer earns stars; a wrong one shows the
+ * right answer and costs nothing. Either way the animal is theirs to place.
+ */
+function openMeet(id: SpeciesId, after: () => void): void {
+  if (document.getElementById('meet')) return;
+  const sp = SPECIES[id], quiz = quizFor(id), prize = quizPrize(id);
+  const ink = '#4a3422';
+  const font = 'ui-rounded,"Arial Rounded MT Bold",system-ui,sans-serif';
+  const back = document.createElement('div');
+  back.id = 'meet';
+  back.style.cssText = 'position:fixed;inset:0;background:rgba(40,30,20,.55);display:flex;align-items:center;'
+    + 'justify-content:center;z-index:10';
+  const box = document.createElement('div');
+  box.style.cssText = `background:#f6e6c8;border:3px solid ${ink};border-radius:18px;padding:12px 14px;box-sizing:border-box;`
+    + `width:min(94vw,440px);max-height:96vh;overflow-y:auto;color:${ink};font:800 17px ${font};text-align:center;`
+    + 'box-shadow:0 6px 0 rgba(60,40,20,.3);display:flex;flex-direction:column;gap:8px';
+  const el = (tag: string, css: string, text = ''): HTMLElement => {
+    const e = document.createElement(tag);
+    e.style.cssText = css;
+    if (text) e.textContent = text;
+    return e;
+  };
+  const short = window.innerHeight < 480; // a phone on its side: the picture sits beside the words
+  const top = el('div', `display:flex;align-items:center;gap:10px;flex-direction:${short ? 'row' : 'column'}`);
+  const words = el('div', 'display:flex;flex-direction:column;gap:6px;flex:1');
+  words.append(
+    el('div', `font:800 22px ${font}`, `Meet the ${inSentence(id)}!`),
+    el('div', `font:700 16px ${font};line-height:1.3`, FACTS[id]),
+  );
+  top.append(artCanvas(sp.icon, short ? 84 : 112), words);
+  const ask = el('div', `font:800 18px ${font};margin-top:2px`, quiz.text);
+  const row = el('div', 'display:flex;gap:8px');
+  const result = el('div', `font:800 17px ${font};min-height:22px`, `A right answer wins ${prize} ★`);
+  const go = el('button', `font:800 18px ${font};color:${ink};min-height:52px;border:3px solid ${ink};border-radius:14px;`
+    + 'background:#c9f0b8;cursor:pointer;display:none', 'Place it in the zoo') as HTMLButtonElement;
+  go.type = 'button';
+  let answered = false;
+  const close = (): void => {
+    back.remove();
+    if (answered) after();
+  };
+  go.onclick = close;
+  const buttons = quiz.options.map((o, i) => {
+    const b = el('button', `flex:1;min-width:0;min-height:64px;padding:6px 4px;border:3px solid ${ink};border-radius:14px;`
+      + `background:#fff9ea;color:${ink};font:800 16px ${font};cursor:pointer`) as HTMLButtonElement;
+    b.type = 'button';
+    if (o.icon) b.append(artCanvas(o.icon, 46));
+    b.append(el('div', 'margin-top:2px', o.label));
+    b.onclick = () => {
+      if (answered) return;
+      answered = true;
+      const right = i === quiz.answer;
+      const won = meet(s, id, right);
+      saveGame();
+      buttons[quiz.answer].style.background = '#c9f0b8';
+      if (!right) b.style.background = '#ffb3ae';
+      for (const other of buttons) other.style.cursor = 'default';
+      result.textContent = right ? `Yes! You win ${won} ★` : `Not quite. It is ${quiz.options[quiz.answer].label.toLowerCase()}.`;
+      sfx(right ? 'goal' : 'tap');
+      go.style.display = 'block';
+    };
+    return b;
+  });
+  row.append(...buttons);
+  box.append(top, ask, row, result, go);
+  back.onpointerdown = e => {
+    if (e.target === back) close(); // a tap outside closes it; an unanswered card comes back next time
+  };
+  back.appendChild(box);
+  document.body.appendChild(back);
+}
+
 // ------------------------------------------------------------- zoos menu
 
 /** Puts a zoo on screen: the view starts over and the map is centered. */
@@ -557,6 +647,16 @@ function uiTap(L: Layout, id: string): void {
     if (b.lock) {
       sfx('error');
       fx(...tileAt(b.x + b.w / 2, b.y), '🔒');
+      return;
+    }
+    const [kind, arg] = b.id.split(':');
+    if (kind === 'animal' && unmet(s, arg as SpeciesId)) {
+      // The first pick of a new animal opens its card; the animal is in hand once the card closes.
+      openMeet(arg as SpeciesId, () => {
+        v.tool = b.id;
+        v.selected = null;
+        saveGame();
+      });
       return;
     }
     v.tool = v.tool === b.id ? 'hand' : b.id;

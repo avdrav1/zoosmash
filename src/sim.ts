@@ -103,6 +103,7 @@ export interface State {
   journal: SpeciesId[]; // stickers earned, in order
   babies: SpeciesId[]; // species that have had young here
   released: SpeciesId[]; // species with an animal released to the wild
+  met: SpeciesId[]; // species whose "Meet the animal" card has been answered
   rares: SpeciesId[]; // species with a golden baby
   babyCount: number;
   releaseCount: number;
@@ -131,7 +132,7 @@ export function newState(seed = 1): State {
     seed, nextId: 1, time: 0, stars: 0, wows: 0, goal: 0, goalBase: 0,
     habitats: [], paths: {}, stands: [], decor: [], visitors: [], extras: [], vets: [],
     spawnT: 5, fx: [], guideDone: false,
-    staff: [], journal: [], babies: [], released: [], rares: [], babyCount: 0, releaseCount: 0, news: null, event: null, eventT: T.firstEvent, events: [], seenStars: 0, muted: false,
+    staff: [], journal: [], babies: [], released: [], met: [], rares: [], babyCount: 0, releaseCount: 0, news: null, event: null, eventT: T.firstEvent, events: [], seenStars: 0, muted: false,
   };
 }
 
@@ -499,6 +500,26 @@ export function careFor(s: State, habId: number): boolean {
   addFx(s, h.x + 1.5, h.y + 1.2, '💖');
   emit(s, 'care');
   return true;
+}
+
+/** True when a species' "Meet the animal" card is still waiting. The free starter animals have none. */
+export const unmet = (s: State, id: SpeciesId): boolean => SPECIES[id].unlock > 0 && !s.met.includes(id);
+
+/** Stars for a right answer on a species' card. */
+export const quizPrize = (id: SpeciesId): number => Math.max(T.quizStars, Math.round(SPECIES[id].unlock * T.quizShare));
+
+/**
+ * Records the answer to a species' "Meet the animal" card. A right answer
+ * earns stars; a wrong one costs nothing. Each card counts once.
+ */
+export function meet(s: State, id: SpeciesId, right: boolean): number {
+  if (!unmet(s, id) || !unlocked(s, SPECIES[id].unlock)) return 0;
+  s.met.push(id);
+  if (!right) return 0;
+  const prize = quizPrize(id);
+  s.stars += prize;
+  emit(s, 'sticker');
+  return prize;
 }
 
 /** Any healthy grown animal can be released. Babies, eggs, and sick animals stay. */
@@ -975,12 +996,14 @@ function stepFamily(s: State, h: Habitat, species: SpeciesId, dt: number): void 
   const grown = h.animals.filter(a => happy && a.status === 'ok' && a.egg == null && !isBaby(s, a)).length;
   const nesting = h.animals.some(a => a.egg != null);
   // Two grown animals that both hold three hearts, with room and no eggs already waiting.
-  if (grown >= 2 && !nesting && h.animals.length < T.habMax) {
+  // Young only arrive while there is room for them, so a family never crowds its own habitat.
+  const room = T.crowdAt - h.animals.filter(a => a.status !== 'dead').length;
+  if (grown >= 2 && !nesting && room > 0) {
     h.loveT += dt;
     if (h.loveT >= sp.wait) {
       h.loveT = 0;
       const [lo, hi] = sp.litter;
-      const n = Math.min(T.habMax - h.animals.length, lo + Math.floor(rnd(s) * (hi - lo + 1)));
+      const n = Math.min(room, lo + Math.floor(rnd(s) * (hi - lo + 1)));
       for (let i = 0; i < n; i++) {
         const a: Animal = { id: s.nextId++, species, status: 'ok', zero: 0, sick: 0, boost: 0 };
         h.animals.push(a);
@@ -1148,6 +1171,10 @@ export function importSave(raw: string): State | null {
       p.stops = p.stops ?? [];
       p.fresh = p.fresh ?? false;
       if ((p.goal as string) === 'stand') p.goal = 'shop';
+    }
+    // Zoos from before the cards: species already kept or in the journal count as met.
+    if (!Array.isArray(st.met)) {
+      s.met = [...new Set([...s.journal, ...s.habitats.flatMap(h => h.animals.map(a => a.species))])];
     }
     for (const h of s.habitats) {
       // Animals from before every animal had a name get one now.
