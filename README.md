@@ -28,16 +28,22 @@ This build covers milestones 1 to 8 of the build prompt, except offline support.
 - Four biomes (grass, sand, ice, water) and seventeen species, unlocked by lifetime stars. Five are reptiles: tortoise, chameleon, snake, Komodo dragon, and crocodile.
 - The smash tool: a wrecking ball that knocks down paths, stands, and decorations in one hit and a habitat in three.
 - Habitat names: tap a habitat, tap its name tag, then type a name (up to 14 letters) or roll the dice for a random one. The name shows on a sign on the fence.
-- Zookeepers arrive as the zoo grows and stay for good. A poop scooper comes for every three habitats (up to four), and a bowl filler for every six (up to three). Feeders only top up a bowl whose food the player has already chosen.
+- Zookeepers arrive as the zoo grows and stay for good. A poop scooper comes for every three habitats (up to four), a feeder for every five (up to three), and a groomer for every four (up to three). Feeders top up water troughs and food bowls, but only a bowl whose food the player has already chosen. Groomers wash muddy animals; their washes earn no stars.
 - Zoom: pinch with two fingers, scroll with a mouse or trackpad, or use the plus and minus buttons. Zoom keeps the spot under the fingers in place. It goes out until the whole zoo fits and in to 1.75 times normal, and zooms out to show new land when a plot unlocks.
 - Phone layouts. Upright, the build bar wraps onto two rows of large buttons and the small buttons get their own row. On its side, the small buttons sit beside the star count and the habitat panel shares a row with its name tag. The journal shows as many readable cards as fit and pages through the rest.
 - Animal names. Every animal gets a name when it arrives or is born, with no repeats inside a habitat. Tap a habitat to see name tags on its animals, then tap a tag to rename that animal. Animals in older saves are given names on load.
 - Six decorations. One within two tiles of a habitat adds a star to each of its wows.
 - The star card shows what unlocks next, with a bar that fills as stars come in.
 - Three needs per animal, hearts, food bowls, poop, sickness, death, and the Vet.
+- More care. Each of these costs a heart until it is put right:
+  - Water: every habitat has a trough above the food bowl. It runs dry after four minutes; tap it to fill it.
+  - Mud: about every three minutes one grown animal in a habitat gets muddy and loses a heart of its own. Tap it three times, or rub it with a finger, to wash it for a star. Babies stay clean.
+  - Crowding: more than four hatched animals in a habitat costs every one of them a heart, and stops the family growing. Release an animal to fix it.
+  - Heat: see weather gear below.
+- Weather gear, in the toy tray, one of each per habitat. A rain cover (120 stars) keeps animals from getting muddy in the rain. A sprinkler (600 stars) keeps them cool in a heat wave. These two prices are set by hand.
 - Paths, and visitors with wow / thirsty / lost bubbles.
 - Four stores (drinks, ice cream, popcorn, gift shop) and four activities (playground, face painting, carousel, bouncy castle). Between habitats a visitor stops at up to two of them, never the same kind twice, and each stop earns a star. Only a drink quenches thirst.
-- The zoo grows in four steps, at 10, 25, 45, and 70 stars.
+- The zoo grows in four steps as lifetime stars pass the prices in `PLOTS`.
 - Families. Two grown animals that both hold three hearts fill a family meter; when it is full, young arrive, if the habitat has room (six animals at most).
   - Each species has its own wait and litter size: meerkats have two or three quickly, an elephant has one after five minutes.
   - Birds and reptiles lay eggs in a nest, which hatch later and only warm while the habitat has two hearts. Mammals have live young.
@@ -45,16 +51,16 @@ This build covers milestones 1 to 8 of the build prompt, except offline support.
   - Babies ask for care with a bottle bubble. Tapping the habitat answers it for 2 stars. At most two ask at once across the zoo, and ignoring them costs nothing.
   - Visitors say "aww" at a habitat with a baby, worth one more star.
   - One baby in twenty is golden.
-  - A grown animal born in the zoo can be released to the wild from its habitat's panel, for stars (three times as many for a golden one). The two animals the player placed always stay.
+  - Release. Tap a habitat, tap an animal, then tap the dove twice to send any healthy grown animal to the wild, down to the last one. It earns stars only if the animal has lived in the zoo for five minutes (three times as many for a golden one), so placing an animal and releasing it at once earns nothing. The habitat panel also shows a quick release button when an animal is ready and two would stay behind; it sends off the longest resident.
   - The journal tracks three more marks per species: first baby, first release, first golden baby.
 - Journal: a sticker and a fact the first time each species reaches three hearts.
-- Events: an escaped monkey to tap, a rainy day, and a school trip.
+- Events: an escaped monkey to tap, a rainy day, a school trip, and a heat wave. In a heat wave (30 seconds) a habitat with no sprinkler loses a heart and its trough empties four times faster. A heat wave pauses a family meter but does not reset it.
 - Sound effects with a mute button.
 - Twenty-eight goal cards, the pointing-hand guide, and saving to localStorage (version 1 and 2 saves migrate).
 
 ## Pacing
 
-Every unlock price was fitted with a simulated player, so that something new opens about once a minute and the last unlock (the panda, 9,000 stars) arrives at about 30 minutes.
+Every unlock price was fitted with a simulated player, so that something new opens about once a minute and the last unlock (the panda, 9,200 stars) arrives at about 30 minutes.
 
     npx vite-node scripts/pacing.ts           # report for three kinds of player
     npx vite-node scripts/pacing.ts tune 30   # refit the prices for a 30-minute run
@@ -75,7 +81,7 @@ The simulation measures how long the content lasts, not whether it is fun. Its p
 - The drink stand is unlocked from the start.
 - A visitor picks the next store or activity at random, so one across the zoo gets used as much as one by the gate.
 - A visitor who drinks at a stand can be wowed a second time by each habitat.
-- Rain washes the zoo out. Every visitor hurries to the gate, and no new ones arrive until it stops, 15 seconds later. Animals, keepers, and babies carry on.
+- Rain washes the zoo out. Every visitor hurries to the gate, and no new ones arrive until it stops, 15 seconds later. Grown animals in a habitat with no rain cover get muddy. Keepers and babies carry on.
 - Catching the monkey earns 2 stars. If it is not caught, it leaves with no penalty.
 - A habitat holds at most two toys; a third replaces the oldest.
 - Babies stay small for 5 minutes. Eggs and babies cannot get sick.

@@ -6,8 +6,8 @@
 //                                            young player's last unlock lands
 //                                            at 30 minutes, then report
 
-import { T, SPECIES, SHOPS, DECOR, PLOTS, GOALS, deriveUnlocks } from '../src/data';
-import type { SpeciesId, ShopId, DecorId } from '../src/data';
+import { T, SPECIES, SHOPS, DECOR, PLOTS, GOALS, GEAR, deriveUnlocks } from '../src/data';
+import type { SpeciesId, ShopId, DecorId, GearId } from '../src/data';
 import * as sim from '../src/sim';
 
 interface Bot {
@@ -81,6 +81,7 @@ export function run(bot: Bot, minutes: number) {
     if (s.goal >= GOALS.length) mark('all goal cards');
     if (s.staff.some(k => k.role === 'scoop')) mark('first scooper');
     if (s.staff.some(k => k.role === 'feed')) mark('first feeder');
+    if (s.staff.some(k => k.role === 'wash')) mark('first groomer');
 
     if (s.event?.kind === 'monkey') {
       if (!monkeySeen) { monkeySeen = true; if (roll() < bot.catchMonkey) sim.catchMonkey(s, s.event.x, s.event.y); }
@@ -93,6 +94,16 @@ export function run(bot: Bot, minutes: number) {
       if (ill) { sim.callVet(s, ill.id); act(); continue; }
       const hungry = s.habitats.find(h => h.animals.length && h.food && h.bowl <= bot.refillBelow);
       if (hungry) { sim.refill(s, hungry.id); act(); continue; }
+      const thirsty = s.habitats.find(h => h.animals.length && h.water <= bot.refillBelow);
+      if (thirsty) { sim.water(s, thirsty.id); act(); continue; }
+      // A crowded habitat: send the longest resident to the wild.
+      const packed = s.habitats.find(h => sim.troubles(h).crowded && h.animals.some(a => sim.canRelease(s, a)));
+      if (packed) {
+        const who = sim.releasable(s, packed) ?? packed.animals.find(a => sim.canRelease(s, a))!;
+        sim.release(s, packed.id, who.id);
+        act();
+        continue;
+      }
       const messy = s.habitats.find(h => h.poops.length >= 3);
       if (messy) { const p = messy.poops[0]; sim.scoop(s, messy.id, p.x, p.y); act(); continue; }
       if (roadsDone < ROADS.length && s.stars >= PLOTS[roadsDone].stars) {
@@ -132,6 +143,10 @@ export function run(bot: Bot, minutes: number) {
           continue;
         }
       }
+      const gear = (Object.keys(GEAR) as GearId[]).find(k => s.stars >= GEAR[k].unlock && s.habitats.some(h => !h.gear.includes(k)));
+      if (gear) { sim.addGear(s, s.habitats.find(h => !h.gear.includes(gear))!.id, gear); act(); continue; }
+      const dirty = s.habitats.find(h => h.animals.some(a => a.muddy));
+      if (dirty) { sim.scrub(s, dirty.id, dirty.animals.find(a => a.muddy)!.id, 1); act(); continue; }
       const asking = s.habitats.find(h => h.animals.some(a => (a.want ?? 0) > 0));
       if (asking) { sim.careFor(s, asking.id); act(); continue; }
       const ready = s.habitats.find(h => sim.releasable(s, h));

@@ -1,8 +1,8 @@
 // Drawing and screen layout. Reads state, never changes it.
 
-import { T, GATE, BIOMES, SPECIES, FOODS, ITEMS, GOALS, DECOR, SHOPS } from './data';
-import type { FoodId, ItemId, SpeciesId, DecorId, ShopId } from './data';
-import { hearts, needs, goalProgress, walkable, habitatAt, standAt, decorAt, boosted, bounds, isBaby, nextUnlock, releasable } from './sim';
+import { T, GATE, BIOMES, SPECIES, FOODS, ITEMS, GOALS, DECOR, SHOPS, GEAR } from './data';
+import type { FoodId, ItemId, SpeciesId, DecorId, ShopId, GearId } from './data';
+import { hearts, needs, goalProgress, walkable, habitatAt, standAt, decorAt, boosted, bounds, isBaby, nextUnlock, releasable, troubles } from './sim';
 import type { State, Habitat, Animal } from './sim';
 import { ART, INK } from './art';
 import { FACTS } from './facts';
@@ -67,7 +67,7 @@ export interface Layout {
 
 const PATH = '#ecd9a6';
 const VISITORS = ['🧒', '👧', '👦', '👩', '👨', '👵'];
-const EVENT_ICON = { monkey: '🐒', rain: '☔', trip: '🚌' };
+const EVENT_ICON = { monkey: '🐒', rain: '☔', trip: '🚌', heat: 'sun' };
 
 // --------------------------------------------------------------- sprites
 
@@ -202,6 +202,7 @@ const CAT_ICON: Record<string, string> = {
 /** The tray a tool lives in, or null for tools that sit on the bar itself. */
 export function catOf(tool: string): string | null {
   const kind = tool.split(':')[0];
+  if (kind === 'gear') return 'cat:item'; // weather gear shares the toy tray
   return ['hab', 'shop', 'decor', 'animal', 'food', 'item'].includes(kind) ? 'cat:' + kind : null;
 }
 
@@ -210,6 +211,7 @@ function iconOf(tool: string): string {
   if (kind === 'animal') return SPECIES[arg as SpeciesId].icon;
   if (kind === 'food') return FOODS[arg as FoodId].icon;
   if (kind === 'item') return ITEMS[arg as ItemId].icon;
+  if (kind === 'gear') return GEAR[arg as GearId].icon;
   if (kind === 'decor') return DECOR[arg as DecorId].icon;
   if (kind === 'shop') return SHOPS[arg as ShopId].icon;
   return tool;
@@ -226,7 +228,7 @@ function trayOptions(s: State, cat: string): { id: string; icon: string; lock?: 
   if (cat === 'cat:shop') return list('shop:', SHOPS, k => SHOPS[k].icon);
   if (cat === 'cat:animal') return list('animal:', SPECIES, k => SPECIES[k].icon);
   if (cat === 'cat:food') return list('food:', FOODS, k => FOODS[k].icon);
-  return list('item:', ITEMS, k => ITEMS[k].icon);
+  return [...list('item:', ITEMS, k => ITEMS[k].icon), ...list('gear:', GEAR, k => GEAR[k].icon)];
 }
 
 export function layout(s: State, v: View): Layout {
@@ -484,6 +486,24 @@ function drawHabitat(ctx: CanvasRenderingContext2D, s: State, v: View, h: Habita
   } else if (h.animals.length && Math.floor(s.time * 2) % 2 === 0) {
     sprite(ctx, '❗', bx, by - t * 0.3, t * 0.45);
   }
+  // The water trough sits just above the bowl. A drop blinks over a dry one.
+  const [wx, wy] = at(0.05, 2.1);
+  sprite(ctx, h.water > 0 ? 'trough' : 'troughDry', wx, wy + t * 0.06, t * 0.62);
+  if (h.water <= 0 && h.animals.length && Math.floor(s.time * 2) % 2 === 0) {
+    sprite(ctx, '💧', wx - t * 0.08, wy - t * 0.28, t * 0.34);
+    sprite(ctx, '❗', wx + t * 0.16, wy - t * 0.3, t * 0.34);
+  }
+  // Weather gear: a rain cover beside the shelter, a sprinkler on the left fence.
+  if (h.gear.includes('cover')) sprite(ctx, 'cover', ...at(2.62, 0.3), t * 0.72);
+  if (h.gear.includes('sprinkler')) {
+    const [gx, gy] = at(0.05, 1.15);
+    const on = s.event?.kind === 'heat';
+    sprite(ctx, 'sprinkler', gx, gy, t * (on ? 0.62 + Math.sin(s.time * 10) * 0.03 : 0.58));
+    if (on) for (let i = 0; i < 3; i++) {
+      const ph = (s.time * 1.3 + i / 3) % 1;
+      sprite(ctx, '💧', gx + t * (0.3 + ph * 1.5), gy - t * (0.3 + Math.sin(ph * Math.PI) * 0.5) + t * ph * 0.9, t * 0.18, 1 - ph);
+    }
+  }
   h.items.forEach((it, i) => {
     const [ix, iy] = at(i ? 0.1 : 2.9, i ? 0.1 : 2.85);
     shadow(ctx, ix, iy + t * 0.34, t * 0.34);
@@ -523,6 +543,7 @@ function drawHabitat(ctx: CanvasRenderingContext2D, s: State, v: View, h: Habita
       tagY = ay0 + t * 0.46;
     } else if (spot.kind === 'hide') {
       sprite(ctx, icon, ax, ay, t * 0.55 * k, 0.5); // hiding by the shelter
+      if (a.muddy) sprite(ctx, 'mud', ax, ay, t * 0.5 * k);
       tagY = ay0 + t * 0.3;
     } else {
       shadow(ctx, ax, ay0 + t * 0.36 * k, t * 0.3 * k);
@@ -535,6 +556,7 @@ function drawHabitat(ctx: CanvasRenderingContext2D, s: State, v: View, h: Habita
       }
       sprite(ctx, icon, ax, ay, t * 0.88 * k, 1, 0, spot.flip);
       if (a.rare) sprite(ctx, '✨', ax + t * 0.32 * k, ay - t * 0.34 * k, t * 0.3);
+      if (a.muddy) sprite(ctx, 'mud', ax, ay + t * 0.05, t * 0.78 * k);
       tagY = ay0 + t * (young ? 0.34 : 0.5);
       if ((a.want ?? 0) > 0) {
         // A baby asking for care.
@@ -547,6 +569,23 @@ function drawHabitat(ctx: CanvasRenderingContext2D, s: State, v: View, h: Habita
         ctx.fill();
         ctx.stroke();
         sprite(ctx, 'bottle', bx, by, t * 0.3);
+      }
+    }
+    if (a.muddy && a.status === 'ok') {
+      if ((a.scrub ?? 0) > 0) {
+        // Suds build up as the wash goes on.
+        sprite(ctx, 'bubbles', ax, ay, t * (0.4 + 0.5 * (a.scrub ?? 0)), 0.9);
+      } else {
+        // A sponge in a bubble asks for a wash.
+        const bx = ax - t * 0.3, by = ay - t * 0.42;
+        ctx.fillStyle = '#fff';
+        ctx.strokeStyle = INK;
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.arc(bx, by, t * 0.22 + Math.sin(s.time * 6 + a.id) * t * 0.015, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+        sprite(ctx, 'sponge', bx, by, t * 0.26);
       }
     }
     if (a.name && (picked || young)) tags.push([a.name, ax, tagY]);
@@ -590,6 +629,12 @@ function drawHabitat(ctx: CanvasRenderingContext2D, s: State, v: View, h: Habita
       ctx.fill();
       sprite(ctx, '💕', mx - t * 0.16, my + t * 0.05, t * 0.24);
     }
+    // Too many animals, or too hot: a blinking warning beside the hearts.
+    const tr = troubles(h);
+    if (Math.floor(s.time * 2) % 2 === 0) {
+      if (tr.crowded) sprite(ctx, 'crowd', x + w / 2 - t * 0.9, y + t * 0.32, t * 0.4);
+      if (tr.hot) sprite(ctx, 'sun', x + w / 2 - t * (tr.crowded ? 1.3 : 0.9), y + t * 0.32, t * 0.36);
+    }
     // A sparkle shows that a decoration nearby is adding to this habitat's wows.
     if (boosted(s, h)) sprite(ctx, '✨', x + w / 2 + t * 0.85, y + t * 0.32, t * 0.36);
   }
@@ -629,7 +674,12 @@ function drawPanel(ctx: CanvasRenderingContext2D, v: View, L: Layout, h: Habitat
   const sp = SPECIES[first.species];
   sprite(ctx, sp.icon, x + 32 * u, cy, 36 * u);
   const n = Math.max(...h.animals.map(a => hearts(h, a)));
-  for (let i = 0; i < 3; i++) sprite(ctx, '❤️', x + (70 + i * 22) * u, cy, 18 * u, i < n ? 1 : 0.22);
+  // Troubles that cost a heart show as small pictures under the hearts.
+  const tr = troubles(h);
+  const bad = [tr.thirsty && '💧', tr.crowded && 'crowd', tr.hot && 'sun', tr.muddy && 'mud'].filter(Boolean) as string[];
+  const hy = cy - (bad.length ? 9 * u : 0);
+  for (let i = 0; i < 3; i++) sprite(ctx, '❤️', x + (70 + i * 22) * u, hy, 18 * u, i < n ? 1 : 0.22);
+  bad.forEach((icon, i) => sprite(ctx, icon, x + (92 + (i - (bad.length - 1) / 2) * 21) * u, cy + 14 * u, 16 * u));
 
   const nd = needs(h)!;
   const slots: [boolean, () => void][] = [
@@ -883,12 +933,12 @@ export function draw(ctx: CanvasRenderingContext2D, s: State, v: View, L: Layout
     if (vt.animalId != null) sprite(ctx, '💊', px + t * 0.4, py - t * 0.4 - Math.abs(Math.sin(s.time * 5)) * t * 0.1, t * 0.34);
   }
 
-  // Zookeepers: scoopers carry a broom, feeders a bucket.
+  // Zookeepers: scoopers carry a broom, feeders a bucket, groomers a sponge.
   for (const kp of s.staff) {
     const px = ox + (kp.x + 0.5) * t, py = oy + (kp.y + 0.5) * t;
     const bob = kp.habId !== 0 ? Math.abs(Math.sin(s.time * 8 + kp.x)) * t * 0.05 : 0;
     shadow(ctx, px, py + t * 0.33, t * 0.2);
-    sprite(ctx, kp.role === 'scoop' ? 'keeper' : 'feeder', px, py - bob, t * 0.72);
+    sprite(ctx, { scoop: 'keeper', feed: 'feeder', wash: 'groomer' }[kp.role], px, py - bob, t * 0.72);
   }
 
   // The escaped monkey.
@@ -946,6 +996,12 @@ export function draw(ctx: CanvasRenderingContext2D, s: State, v: View, L: Layout
       ctx.lineTo(rx - 5, ry + 16);
     }
     ctx.stroke();
+  }
+
+  // A heat wave: a warm tint.
+  if (s.event?.kind === 'heat') {
+    ctx.fillStyle = `rgba(255,150,40,${0.1 + Math.sin(s.time * 2) * 0.03})`;
+    ctx.fillRect(0, 0, v.w, L.barTop);
   }
 
   // ---- interface

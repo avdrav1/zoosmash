@@ -1330,3 +1330,89 @@ Object.assign(ART, {
     line(g, INK, 2, -26, -10, 26, -10);
   },
 });
+
+// Care: water, washing, weather gear, and the zookeeper who washes animals.
+Object.assign(ART, {
+  trough: (g: G) => {
+    shape(g, '#b5793f', [R(-26, 14, 9, 14, 3), R(17, 14, 9, 14, 3)], 4);
+    shape(g, '#c98b4f', [P(-36, -10, 36, -10, 30, 18, -30, 18)]);
+    shape(g, '#7fd0f5', [E(0, -10, 34, 9)], 4);
+    fill(g, 'rgba(255,255,255,0.7)', E(-12, -12, 9, 2.5));
+  },
+  troughDry: (g: G) => {
+    shape(g, '#b5793f', [R(-26, 14, 9, 14, 3), R(17, 14, 9, 14, 3)], 4);
+    shape(g, '#c98b4f', [P(-36, -10, 36, -10, 30, 18, -30, 18)]);
+    shape(g, '#8a5a2e', [E(0, -10, 34, 9)], 4);
+  },
+  '💧': (g: G) => {
+    shape(g, '#4db6e6', [P(0, -36, 22, 2, 18, 22, 0, 32, -18, 22, -22, 2)]);
+    fill(g, 'rgba(255,255,255,0.75)', E(-8, 8, 5, 9, 0.4));
+  },
+  mud: (g: G) => {
+    fill(g, '#7a4f2a', E(-18, 6, 13, 9, 0.3), E(12, -10, 11, 8, -0.4), E(16, 18, 9, 6), E(-6, -20, 7, 5), E(-30, -12, 5, 4), E(30, 4, 4, 3));
+    fill(g, '#9a6a3c', E(-21, 3, 5, 3, 0.3), E(9, -12, 4, 2.5, -0.4));
+  },
+  bubbles: (g: G) => {
+    for (const [x, y, r] of [[-16, 8, 17], [14, -10, 14], [18, 18, 10], [-10, -22, 9]]) {
+      shape(g, '#eaf8ff', [E(x, y, r, r)], 3);
+      fill(g, '#fff', E(x - r * 0.35, y - r * 0.35, r * 0.28, r * 0.2, -0.6));
+    }
+  },
+  sponge: (g: G) => {
+    shape(g, '#ffd23f', [R(-28, -14, 56, 34, 10)]);
+    fill(g, '#e8b21f', E(-12, -2, 5, 4), E(8, 6, 6, 4.5), E(14, -6, 3.5, 3), E(-4, 10, 3, 2.5));
+    shape(g, '#eaf8ff', [E(-22, -20, 10, 10), E(-6, -26, 8, 8), E(20, -22, 9, 9)], 3);
+  },
+  cover: (g: G) => {
+    line(g, INK, 8, 0, -8, 0, 40);
+    line(g, '#b5793f', 4, 0, -8, 0, 40);
+    shape(g, '#f0485a', [P(-44, 2, -36, -22, -14, -38, 14, -38, 36, -22, 44, 2)]);
+    fill(g, '#fff', P(-15, 0, -10, -35, 0, -37, 0, 0), P(15, 0, 28, -26, 38, -16, 42, 0));
+    g.strokeStyle = INK;
+    g.lineWidth = 5;
+    g.lineJoin = 'round';
+    g.beginPath();
+    P(-44, 2, -36, -22, -14, -38, 14, -38, 36, -22, 44, 2)(g);
+    g.closePath();
+    g.stroke();
+  },
+  sprinkler: (g: G) => {
+    g.lineCap = 'round';
+    for (const [x, y, c] of [[-30, -8, -22], [-14, -30, -10], [14, -30, 10], [30, -8, 22]]) {
+      g.strokeStyle = '#4db6e6';
+      g.lineWidth = 5;
+      g.beginPath();
+      g.moveTo(0, 8);
+      g.quadraticCurveTo(c, -34, x, y);
+      g.stroke();
+    }
+    shape(g, '#8d99ab', [R(-6, 4, 12, 26, 4)], 4);
+    shape(g, '#5f6b7d', [R(-18, 26, 36, 10, 4)], 4);
+    shape(g, '#f0485a', [E(0, 4, 9, 7)], 4);
+  },
+  sun: (g: G) => {
+    g.lineCap = 'round';
+    for (let i = 0; i < 8; i++) {
+      const a = (i * Math.PI) / 4;
+      line(g, INK, 10, Math.cos(a) * 28, Math.sin(a) * 28, Math.cos(a) * 40, Math.sin(a) * 40);
+      line(g, '#ffb000', 5, Math.cos(a) * 28, Math.sin(a) * 28, Math.cos(a) * 40, Math.sin(a) * 40);
+    }
+    shape(g, '#ffd23f', [E(0, 0, 22, 22)]);
+    fill(g, 'rgba(255,255,255,0.5)', E(-7, -8, 7, 4, -0.5));
+  },
+  crowd: (g: G) => {
+    // Three heads squeezed together: too many animals.
+    shape(g, '#c9b28f', [E(-22, 4, 15, 15)], 4);
+    shape(g, '#c9b28f', [E(22, 4, 15, 15)], 4);
+    shape(g, '#e0cba8', [E(0, 10, 17, 17)], 4);
+    fill(g, INK, E(-6, 8, 2.5, 3), E(6, 8, 2.5, 3));
+    line(g, '#e5484d', 6, -34, -30, -18, -22);
+    line(g, '#e5484d', 6, 34, -30, 18, -22);
+    line(g, '#e5484d', 6, 0, -38, 0, -22);
+  },
+  groomer: (g: G) => {
+    shape(g, '#ffd23f', [R(14, 24, 20, 14, 5)], 4);
+    shape(g, '#eaf8ff', [E(17, 18, 6, 6), E(28, 16, 7, 7)], 3);
+    person(g, { skin: '#8d5a3b', hair: '#2b2017', shirt: '#2bb3a3', style: 'long', pants: '#6b5b4b' });
+  },
+});

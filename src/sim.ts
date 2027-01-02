@@ -1,8 +1,8 @@
 // The simulation: all game state and rules. Nothing here touches the canvas.
 // Time advances only through step(), in fixed steps of T.step seconds.
 
-import { T, GATE, SPECIES, FOODS, ITEMS, GOALS, BIOMES, PLOTS, DECOR, SHOPS, ANIMAL_NAMES } from './data';
-import type { Biome, FoodId, ItemId, SpeciesId, DecorId, ShopId } from './data';
+import { T, GATE, SPECIES, FOODS, ITEMS, GOALS, BIOMES, PLOTS, DECOR, SHOPS, GEAR, ANIMAL_NAMES } from './data';
+import type { Biome, FoodId, ItemId, SpeciesId, DecorId, ShopId, GearId } from './data';
 
 export interface Animal {
   id: number;
@@ -12,6 +12,9 @@ export interface Animal {
   sick: number; // seconds spent sick
   boost: number; // seconds left of the post-Vet one-heart floor
   born?: number; // game time of birth, for animals born in the zoo
+  since?: number; // game time of arrival, for animals the player placed
+  muddy?: boolean; // needs a wash; costs this animal one heart
+  scrub?: number; // progress of the wash under way, from 0 to 1
   egg?: number; // seconds left to hatch; set only while this is an egg
   name?: string; // given on arrival or at birth; the player can change it. Eggs have none yet
   rare?: boolean; // a golden animal
@@ -27,6 +30,10 @@ export interface Habitat {
   animals: Animal[];
   food: FoodId | null;
   bowl: number; // seconds of food left
+  water: number; // seconds of water left in the trough
+  mudT: number; // seconds until one more animal gets muddy
+  gear: GearId[]; // weather gear
+  hot: boolean; // true during a heat wave with no sprinkler
   items: ItemId[];
   poops: { x: number; y: number }[]; // offsets inside the habitat
   poopT: number;
@@ -63,9 +70,9 @@ export interface Vet {
   left: number;
 }
 
-/** A zookeeper. Scoopers clear poop; feeders top up bowls. They arrive as the zoo grows. */
+/** A zookeeper. Scoopers clear poop, feeders top up bowls and troughs, groomers wash. They arrive as the zoo grows. */
 export interface Keeper {
-  role: 'scoop' | 'feed';
+  role: 'scoop' | 'feed' | 'wash';
   x: number;
   y: number;
   habId: number; // habitat she is heading to, or 0
@@ -108,7 +115,7 @@ export interface State {
 }
 
 export interface ZooEvent {
-  kind: 'monkey' | 'rain' | 'trip';
+  kind: 'monkey' | 'rain' | 'trip' | 'heat';
   left: number;
   total: number;
   x: number; // the monkey's position and target
@@ -162,6 +169,7 @@ export function nextUnlock(s: State): { icon: string; at: number; from: number }
     ...Object.values(SPECIES).map(o => ({ icon: o.icon, at: o.unlock })),
     ...Object.values(SHOPS).map(o => ({ icon: o.icon, at: o.unlock })),
     ...Object.values(DECOR).map(o => ({ icon: o.icon, at: o.unlock })),
+    ...Object.values(GEAR).map(o => ({ icon: o.icon, at: o.unlock })),
     ...PLOTS.map(p => ({ icon: 'land', at: p.stars })),
   ].sort((a, b) => a.at - b.at);
   const next = all.find(o => o.at > s.stars);
@@ -224,18 +232,28 @@ export function needs(h: Habitat): { biome: boolean; food: boolean; friend: bool
   };
 }
 
-/** Hearts from needs alone, before any per-animal state. */
+/** Hatched, living animals: the ones that take up room. */
+const living = (h: Habitat): number => h.animals.filter(a => a.status !== 'dead' && a.egg == null).length;
+
+/** Care troubles. Each of the first three costs the whole habitat a heart; mud costs only the muddy animal one. */
+export function troubles(h: Habitat): { thirsty: boolean; crowded: boolean; hot: boolean; muddy: boolean } {
+  const n = living(h);
+  return { thirsty: n > 0 && h.water <= 0, crowded: n > T.crowdAt, hot: n > 0 && h.hot, muddy: h.animals.some(a => a.muddy) };
+}
+
+/** Hearts from needs and habitat-wide troubles, before any per-animal state. */
 export function baseHearts(h: Habitat): number {
   const n = needs(h);
   if (!n) return 0;
-  let c = Number(n.biome) + Number(n.food) + Number(n.friend);
-  if (h.poops.length >= T.poopPenaltyAt) c = Math.max(0, c - 1);
-  return c;
+  const t = troubles(h);
+  const c = Number(n.biome) + Number(n.food) + Number(n.friend)
+    - Number(h.poops.length >= T.poopPenaltyAt) - Number(t.thirsty) - Number(t.crowded) - Number(t.hot);
+  return Math.max(0, c);
 }
 
 export function hearts(h: Habitat, a: Animal): number {
   if (a.status !== 'ok' || a.egg != null) return 0;
-  return Math.max(baseHearts(h), a.boost > 0 ? 1 : 0);
+  return Math.max(baseHearts(h) - (a.muddy ? 1 : 0), a.boost > 0 ? 1 : 0, 0);
 }
 
 export function totalHearts(s: State): number {
@@ -311,7 +329,9 @@ export function reachableHabitats(s: State): Habitat[] {
 export function placeHabitat(s: State, x: number, y: number, biome: Biome): number {
   if (!unlocked(s, BIOMES[biome].unlock) || !canPlaceHabitat(s, x, y)) return 0;
   const id = s.nextId++;
-  s.habitats.push({ id, x, y, biome, animals: [], food: null, bowl: 0, items: [], poops: [], poopT: 0, loveT: 0, name: '', hits: 0, hitT: 0 });
+  s.habitats.push({ id, x, y, biome, animals: [], food: null, bowl: 0, water: T.waterSecs, mudT: T.mudAfter, gear: [], hot: false,
+    items: [], poops: [], poopT: 0, loveT: 0, name: '', hits: 0, hitT: 0,
+  });
   return id;
 }
 
@@ -348,7 +368,8 @@ export function addAnimal(s: State, habId: number, species: SpeciesId): boolean 
   if (!h || !unlocked(s, SPECIES[species].unlock)) return false;
   if (h.animals.length >= T.habMax) return false;
   if (h.animals.length && h.animals[0].species !== species) return false;
-  h.animals.push({ id: s.nextId++, species, status: 'ok', zero: 0, sick: 0, boost: 0, name: pickName(s, h) });
+  if (!h.animals.length) h.water = T.waterSecs; // the first animal arrives to a full trough
+  h.animals.push({ id: s.nextId++, species, status: 'ok', zero: 0, sick: 0, boost: 0, name: pickName(s, h), since: s.time });
   return true;
 }
 
@@ -365,6 +386,43 @@ export function refill(s: State, habId: number): boolean {
   if (!h || !h.food) return false;
   h.bowl = T.bowlSecs;
   return true;
+}
+
+/** Fills a habitat's water trough. */
+export function water(s: State, habId: number): boolean {
+  const h = s.habitats.find(h => h.id === habId);
+  if (!h || h.water >= T.waterSecs) return false;
+  h.water = T.waterSecs;
+  return true;
+}
+
+/** Adds a rain cover or a sprinkler. A habitat holds one of each. */
+export function addGear(s: State, habId: number, gear: GearId): boolean {
+  const h = s.habitats.find(h => h.id === habId);
+  if (!h || !unlocked(s, GEAR[gear].unlock) || h.gear.includes(gear)) return false;
+  h.gear.push(gear);
+  return true;
+}
+
+/**
+ * Scrubs a muddy animal. Each tap, or each bit of rubbing, adds to the wash;
+ * when it is done the animal is clean. A player's wash earns a star, a groomer's does not.
+ */
+export function scrub(s: State, habId: number, animalId: number, amount = 1 / T.scrubTaps, byPlayer = true): 'scrub' | 'clean' | null {
+  const h = s.habitats.find(h => h.id === habId);
+  const a = h?.animals.find(a => a.id === animalId);
+  if (!h || !a || !a.muddy) return null;
+  a.scrub = (a.scrub ?? 0) + amount;
+  if (a.scrub < 0.999) return 'scrub';
+  a.muddy = false;
+  a.scrub = 0;
+  if (byPlayer) {
+    s.stars += T.washStars;
+    addFx(s, h.x + 1.5, h.y + 1.2, '⭐');
+  }
+  addFx(s, h.x + 1.5, h.y + 1.5, '✨');
+  emit(s, 'wash');
+  return 'clean';
 }
 
 export function addItem(s: State, habId: number, item: ItemId): boolean {
@@ -443,24 +501,52 @@ export function careFor(s: State, habId: number): boolean {
   return true;
 }
 
-/** A grown animal born in the zoo can go back to the wild, as long as two animals stay behind. */
-export function releasable(s: State, h: Habitat): Animal | undefined {
-  if (h.animals.filter(a => a.egg == null && a.status !== 'dead').length <= 2) return undefined;
-  return h.animals.find(a => a.born != null && a.egg == null && a.status === 'ok' && !isBaby(s, a));
+/** Any healthy grown animal can be released. Babies, eggs, and sick animals stay. */
+export const canRelease = (s: State, a: Animal): boolean => a.egg == null && a.status === 'ok' && !isBaby(s, a);
+
+/**
+ * True once an animal has lived in the zoo long enough to be ready for the
+ * wild. Only a ready animal's release earns stars, so placing an animal and
+ * releasing it straight away earns nothing.
+ */
+export function wildReady(s: State, a: Animal): boolean {
+  return canRelease(s, a) && s.time - (a.born ?? a.since ?? 0) >= T.wildAfter;
 }
 
-/** Releases one grown, zoo-born animal to the wild for a reward. */
-export function release(s: State, habId: number): boolean {
+/** Stars a release would earn right now. */
+export function releasePrize(s: State, a: Animal): number {
+  if (!wildReady(s, a)) return 0;
+  return Math.max(T.releaseStars, Math.round(SPECIES[a.species].unlock * T.releaseShare)) * (a.rare ? T.rareTimes : 1);
+}
+
+/**
+ * The animal the habitat's quick release button would send off: the one that
+ * has lived here longest, if it is ready for the wild and two animals would stay behind.
+ */
+export function releasable(s: State, h: Habitat): Animal | undefined {
+  if (living(h) <= 2) return undefined;
+  const age = (a: Animal): number => s.time - (a.born ?? a.since ?? 0);
+  return h.animals.filter(a => wildReady(s, a)).sort((p, q) => age(q) - age(p))[0];
+}
+
+/**
+ * Releases an animal to the wild. With no animal named it is the quick
+ * release above. A named animal can be any healthy grown one, down to the last.
+ */
+export function release(s: State, habId: number, animalId?: number): boolean {
   const h = s.habitats.find(h => h.id === habId);
-  const a = h && releasable(s, h);
-  if (!h || !a) return false;
+  if (!h) return false;
+  const a = animalId == null ? releasable(s, h) : h.animals.find(a => a.id === animalId && canRelease(s, a));
+  if (!a) return false;
+  const prize = releasePrize(s, a);
   h.animals.splice(h.animals.indexOf(a), 1);
-  const prize = Math.max(T.releaseStars, Math.round(SPECIES[a.species].unlock * T.releaseShare)) * (a.rare ? T.rareTimes : 1);
-  s.stars += prize;
-  s.releaseCount++;
-  if (!s.released.includes(a.species)) s.released.push(a.species);
   addFx(s, h.x + 1.5, h.y + 1, 'dove');
-  addFx(s, h.x + 2.1, h.y + 1.3, '⭐');
+  if (prize > 0) {
+    s.stars += prize;
+    s.releaseCount++;
+    if (!s.released.includes(a.species)) s.released.push(a.species);
+    addFx(s, h.x + 2.1, h.y + 1.3, '⭐');
+  }
   emit(s, 'release');
   return true;
 }
@@ -508,8 +594,8 @@ export function goalProgress(s: State): [number, number] | null {
 
 // ------------------------------------------------------------------- step
 
-/** Reserved corners: bowl, shelter, and two item spots. Poop never lands there. */
-const RESERVED = new Set(['0,3', '3,0', '3,3', '0,0']);
+/** Reserved spots: bowl, shelter, two item spots, trough, and sprinkler. Poop never lands there. */
+const RESERVED = new Set(['0,3', '3,0', '3,3', '0,0', '0,2', '0,1']);
 
 function addPoop(s: State, h: Habitat): void {
   if (h.poops.length >= T.poopMax) return;
@@ -720,7 +806,16 @@ function stepVets(s: State, dt: number): void {
 /** True while the habitat has a job for this kind of keeper. */
 function needsKeeper(h: Habitat, role: Keeper['role']): boolean {
   if (role === 'scoop') return h.poops.length > 0;
-  return !!h.food && h.bowl < T.feedBelow && h.animals.some(a => a.status !== 'dead');
+  if (role === 'wash') return h.animals.some(a => a.muddy);
+  if (!h.animals.some(a => a.status !== 'dead')) return false;
+  return (!!h.food && h.bowl < T.feedBelow) || h.water < T.feedBelow;
+}
+
+/** How badly a habitat needs a keeper; the biggest number is seen to first. */
+function urgency(h: Habitat, role: Keeper['role']): number {
+  if (role === 'scoop') return h.poops.length;
+  if (role === 'wash') return h.animals.filter(a => a.muddy).length;
+  return -Math.min(h.food ? h.bowl : Infinity, h.water);
 }
 
 function stepStaff(s: State, dt: number): void {
@@ -728,8 +823,9 @@ function stepStaff(s: State, dt: number): void {
   const want = {
     scoop: Math.min(T.keeperMax, Math.floor(s.habitats.length / T.keeperAt)),
     feed: Math.min(T.feederMax, Math.floor(s.habitats.length / T.feederAt)),
+    wash: Math.min(T.groomerMax, Math.floor(s.habitats.length / T.groomerAt)),
   };
-  for (const role of ['scoop', 'feed'] as const) {
+  for (const role of ['scoop', 'feed', 'wash'] as const) {
     if (s.staff.filter(k => k.role === role).length < want[role]) {
       s.staff.push({ role, x: GATE.x, y: GATE.y, habId: 0, px: 0, py: 0, wait: 0 });
       addFx(s, GATE.x, GATE.y - 1, '🎉');
@@ -739,15 +835,14 @@ function stepStaff(s: State, dt: number): void {
 
   for (const k of s.staff) {
     let h = s.habitats.find(h => h.id === k.habId);
-    const stillThere = h && needsKeeper(h, k.role) && (k.role === 'feed' || h.poops.some(p => p.x === k.px && p.y === k.py));
+    const stillThere = h && needsKeeper(h, k.role) && (k.role !== 'scoop' || h.poops.some(p => p.x === k.px && p.y === k.py));
     if (!h || !stillThere) {
       // Pick the habitat that needs her most and that no colleague is already heading to.
       const taken = new Set(s.staff.filter(o => o !== k && o.role === k.role).map(o => o.habId));
       h = undefined;
       for (const c of s.habitats) {
         if (taken.has(c.id) || !needsKeeper(c, k.role)) continue;
-        const worse = !h || (k.role === 'scoop' ? c.poops.length > h.poops.length : c.bowl < h.bowl);
-        if (worse) h = c;
+        if (!h || urgency(c, k.role) > urgency(h, k.role)) h = c;
       }
       k.wait = 0;
       if (!h) {
@@ -755,8 +850,9 @@ function stepStaff(s: State, dt: number): void {
         continue;
       }
       k.habId = h.id;
-      k.px = k.role === 'scoop' ? h.poops[0].x : 0; // the bowl sits at offset (0, 3)
-      k.py = k.role === 'scoop' ? h.poops[0].y : 3;
+      // The bowl sits at offset (0, 3) with the trough just above it; a groomer works in the middle.
+      k.px = k.role === 'scoop' ? h.poops[0].x : k.role === 'feed' ? 0 : 1.5;
+      k.py = k.role === 'scoop' ? h.poops[0].y : k.role === 'feed' ? 3 : 1.5;
     }
     const tx = h.x + k.px, ty = h.y + k.py;
     const dx = tx - k.x, dy = ty - k.y, d = Math.hypot(dx, dy);
@@ -768,9 +864,16 @@ function stepStaff(s: State, dt: number): void {
       continue;
     }
     if ((k.wait -= dt) > 0) continue;
-    if (k.role === 'scoop') scoop(s, h.id, k.px, k.py);
-    else refill(s, h.id);
-    addFx(s, tx, ty, k.role === 'scoop' ? '✨' : '💕');
+    if (k.role === 'scoop') {
+      scoop(s, h.id, k.px, k.py);
+    } else if (k.role === 'feed') {
+      if (h.bowl < T.feedBelow) refill(s, h.id);
+      if (h.water < T.feedBelow) water(s, h.id);
+    } else {
+      const a = h.animals.find(a => a.muddy);
+      if (a) scrub(s, h.id, a.id, 1, false);
+    }
+    addFx(s, tx, ty, k.role === 'feed' ? '💕' : '✨');
     k.habId = 0;
   }
 }
@@ -787,13 +890,13 @@ function checkGoal(s: State): void {
 }
 
 /** Star counts at which something new unlocks. */
-const THRESHOLDS = [...Object.values(SPECIES), ...Object.values(SHOPS), ...Object.values(DECOR)].map(o => o.unlock)
+const THRESHOLDS = [...Object.values(SPECIES), ...Object.values(SHOPS), ...Object.values(DECOR), ...Object.values(GEAR)].map(o => o.unlock)
   .concat(PLOTS.map(p => p.stars)).filter(n => n > 0);
 
 function startEvent(s: State): void {
-  const kinds: ZooEvent['kind'][] = ['monkey', 'trip', 'rain'];
+  const kinds: ZooEvent['kind'][] = ['monkey', 'trip', 'rain', 'heat'];
   const kind = kinds[Math.floor(rnd(s) * kinds.length)];
-  const total = kind === 'monkey' ? T.monkeySecs : kind === 'rain' ? T.rainSecs : T.tripSecs;
+  const total = { monkey: T.monkeySecs, rain: T.rainSecs, trip: T.tripSecs, heat: T.heatSecs }[kind];
   s.event = { kind, left: total, total, x: GATE.x, y: GATE.y - 1, tx: GATE.x, ty: GATE.y - 1 };
   emit(s, kind);
   if (kind === 'rain') {
@@ -803,6 +906,11 @@ function startEvent(s: State): void {
       if (v.mode === 'gone' || v.goal === 'exit') continue;
       leave(s, v);
       if ((v.mode as Visitor['mode']) !== 'gone') setBubble(v, '☔'); // leave() may have removed them
+    }
+    // Animals caught in the rain without a cover get muddy.
+    for (const h of s.habitats) {
+      if (h.gear.includes('cover')) continue;
+      for (const a of h.animals) if (canRelease(s, a)) a.muddy = true;
     }
   }
 }
@@ -862,7 +970,9 @@ function welcome(s: State, h: Habitat, a: Animal): void {
 /** Young: the wait for a family, eggs warming in the nest, and babies asking for care. */
 function stepFamily(s: State, h: Habitat, species: SpeciesId, dt: number): void {
   const sp = SPECIES[species];
-  const grown = h.animals.filter(a => a.egg == null && !isBaby(s, a) && hearts(h, a) === 3).length;
+  // A little mud does not put a family off, so this looks at the habitat's hearts, not each animal's.
+  const happy = baseHearts(h) === 3;
+  const grown = h.animals.filter(a => happy && a.status === 'ok' && a.egg == null && !isBaby(s, a)).length;
   const nesting = h.animals.some(a => a.egg != null);
   // Two grown animals that both hold three hearts, with room and no eggs already waiting.
   if (grown >= 2 && !nesting && h.animals.length < T.habMax) {
@@ -882,8 +992,8 @@ function stepFamily(s: State, h: Habitat, species: SpeciesId, dt: number): void 
         emit(s, 'egg');
       }
     }
-  } else {
-    h.loveT = 0;
+  } else if (!h.hot) {
+    h.loveT = 0; // a heat wave only pauses the wait; any other lapse starts it over
   }
 
   const warm = baseHearts(h) >= T.hatchHearts;
@@ -921,8 +1031,16 @@ export function step(s: State): void {
 
   for (const h of s.habitats) {
     if (h.hits > 0 && (h.hitT -= dt) <= 0) h.hits = 0;
+    h.hot = s.event?.kind === 'heat' && !h.gear.includes('sprinkler');
     if (h.animals.some(a => a.status !== 'dead')) {
       h.bowl = Math.max(0, h.bowl - dt);
+      h.water = Math.max(0, h.water - dt * (h.hot ? T.heatDrain : 1));
+      // Now and then one more grown animal gets muddy.
+      if ((h.mudT -= dt) <= 0) {
+        h.mudT = T.mudAfter * (0.7 + 0.6 * rnd(s));
+        const clean = h.animals.filter(a => canRelease(s, a) && !a.muddy);
+        if (clean.length) clean[Math.floor(rnd(s) * clean.length)].muddy = true;
+      }
       h.poopT += dt;
       if (h.poopT >= T.poopEvery) {
         h.poopT = 0;
@@ -1035,6 +1153,10 @@ export function importSave(raw: string): State | null {
       // Animals from before every animal had a name get one now.
       for (const a of h.animals) if (!a.name && a.egg == null) a.name = ANIMAL_NAMES[a.id % ANIMAL_NAMES.length];
       h.loveT = h.loveT ?? 0;
+      h.water = h.water ?? T.waterSecs; // saves from before troughs start with a full one
+      h.mudT = h.mudT ?? T.mudAfter;
+      h.gear = h.gear ?? [];
+      h.hot = h.hot ?? false;
       h.hits = h.hits ?? 0;
       h.name = h.name ?? '';
       h.hitT = h.hitT ?? 0;

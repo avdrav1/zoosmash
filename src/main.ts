@@ -1,14 +1,15 @@
 // Entry point: game loop, touch input, saving, sound, and the first-minute guide.
 
 import { T, GATE, SPECIES, NAMES, ANIMAL_NAMES } from './data';
-import type { Biome, FoodId, ItemId, SpeciesId, DecorId, ShopId } from './data';
+import type { Biome, FoodId, ItemId, SpeciesId, DecorId, ShopId, GearId } from './data';
 import {
   newState, step, exportSave, importSave, habitatAt, canPlaceHabitat, placeHabitat, moveHabitat,
   setPath, placeStand, placeDecor, addAnimal, setFood, refill, addItem, scoop, callVet, smashAt, skipGoal,
   reachableHabitats, key, bounds, catchMonkey, renameHabitat, careFor, release, renameAnimal,
+  water, scrub, addGear, canRelease, releasePrize,
 } from './sim';
 import type { State } from './sim';
-import { draw, layout, setDpr, catOf, animalAt } from './view';
+import { draw, layout, setDpr, catOf, animalAt, animalSpot } from './view';
 import type { View, Layout, Box } from './view';
 import { play, unlockAudio } from './audio';
 import { ART } from './art';
@@ -194,7 +195,10 @@ function fx(tx: number, ty: number, icon: string): void {
  * button. It is ordinary HTML over the canvas so the device keyboard works.
  * Typing is optional; the dice names a habitat with one finger.
  */
-function openNaming(current: string, what: string, pool: string[], save: (name: string) => void): void {
+function openNaming(
+  current: string, what: string, pool: string[], save: (name: string) => void,
+  bye?: { prize: number; go: () => void },
+): void {
   if (document.getElementById('naming')) return;
   const ink = '#4a3422';
   const back = document.createElement('div');
@@ -212,7 +216,7 @@ function openNaming(current: string, what: string, pool: string[], save: (name: 
   input.autocomplete = 'off';
   input.setAttribute('aria-label', what);
   input.style.cssText = `font:800 24px ui-rounded,"Arial Rounded MT Bold",system-ui,sans-serif;color:${ink};`
-    + `width:min(48vw,250px);height:58px;box-sizing:border-box;padding:0 14px;border:3px solid ${ink};border-radius:14px;`
+    + `width:min(${bye ? 32 : 48}vw,250px);height:58px;box-sizing:border-box;padding:0 14px;border:3px solid ${ink};border-radius:14px;`
     + 'background:#fffdf5;outline:none';
   const button = (icon: string, text: string): HTMLButtonElement => {
     const b = document.createElement('button');
@@ -254,6 +258,39 @@ function openNaming(current: string, what: string, pool: string[], save: (name: 
     if (e.target === back) close(false); // a tap outside cancels
   };
   box.append(input, dice, ok);
+  if (bye) {
+    // Release to the wild. It takes two taps, so a slip cannot send a friend away.
+    const dove = button('dove', 'Release to the wild');
+    dove.style.position = 'relative';
+    if (bye.prize > 0) {
+      const tag = document.createElement('span');
+      tag.textContent = '+' + bye.prize + '★';
+      tag.style.cssText = `position:absolute;right:-8px;bottom:-10px;font:800 13px system-ui,sans-serif;color:${ink};`
+        + `background:#ffd23f;border:2px solid ${ink};border-radius:9px;padding:0 5px;pointer-events:none`;
+      dove.appendChild(tag);
+    }
+    let armed = 0;
+    dove.onclick = () => {
+      if (armed) {
+        clearTimeout(armed);
+        bye.go();
+        saveGame();
+        back.remove();
+        return;
+      }
+      sfx('tap');
+      dove.style.background = '#ffd9d9';
+      dove.style.borderColor = '#d9534f';
+      dove.setAttribute('aria-label', 'Tap again to release');
+      armed = window.setTimeout(() => {
+        armed = 0;
+        dove.style.background = '#fff9ea';
+        dove.style.borderColor = ink;
+        dove.setAttribute('aria-label', 'Release to the wild');
+      }, 3000);
+    };
+    box.append(dove);
+  }
   back.appendChild(box);
   document.body.appendChild(back);
   // With a mouse, start typing at once. On touch, wait for a tap so the
@@ -341,13 +378,19 @@ function tapTile(tx: number, ty: number, px = tx, py = ty): void {
     } else if (tx === h.x && ty === h.y + 3 && refill(s, h.id)) {
       fx(tx, ty, '💕');
       sound = 'feed';
+    } else if (tx === h.x && ty === h.y + 2 && water(s, h.id)) {
+      fx(tx, ty, '💧');
+      sound = 'water';
     } else if (careFor(s, h.id)) {
       sound = ''; // the simulation reports the care sound itself
     } else {
       // In a selected habitat the animals wear name tags; a tap on one renames it.
       const who = v.selected === h.id ? animalAt(s, h, px, py) : undefined;
-      if (who) openNaming(who.name ?? '', 'Animal name', ANIMAL_NAMES, name => renameAnimal(s, h.id, who.id, name));
-      else v.selected = v.selected === h.id ? null : h.id;
+      if (who) {
+        openNaming(who.name ?? '', 'Animal name', ANIMAL_NAMES, name => renameAnimal(s, h.id, who.id, name),
+          canRelease(s, who) ? { prize: releasePrize(s, who), go: () => release(s, h.id, who.id) } : undefined);
+      }
+      if (!who) v.selected = v.selected === h.id ? null : h.id;
       sound = 'tap';
     }
   } else if (kind === 'hab') {
@@ -374,6 +417,9 @@ function tapTile(tx: number, ty: number, px = tx, py = ty): void {
     sound = 'feed';
   } else if (kind === 'item') {
     ok = !!h && addItem(s, h.id, arg as ItemId);
+    sound = 'place';
+  } else if (kind === 'gear') {
+    ok = !!h && addGear(s, h.id, arg as GearId);
     sound = 'place';
   } else if (kind === 'vet') {
     ok = !!h && callVet(s, h.id);
@@ -443,6 +489,11 @@ interface Ptr {
   offY: number;
   lastX: number;
   lastY: number;
+  scrubId: number; // the muddy animal being washed, or 0
+  scrubHab: number;
+  rubX: number; // where the finger last was, in pixels
+  rubY: number;
+  rubbed: number; // pixels rubbed since the last bit of washing
 }
 let ptr: Ptr | null = null;
 
@@ -507,6 +558,7 @@ canvas.addEventListener('pointerdown', e => {
   ptr = {
     id: e.pointerId, sx: p.x, sy: p.y, camX: v.camX, camY: v.camY, moved: false,
     ui: uiHit(L, p.x, p.y), habId: 0, offX: 0, offY: 0, lastX: tx, lastY: ty,
+    scrubId: 0, scrubHab: 0, rubX: p.x, rubY: p.y, rubbed: 0,
   };
   if (ptr.ui) return;
   if (v.tool === 'path') {
@@ -515,13 +567,31 @@ canvas.addEventListener('pointerdown', e => {
     smash(tx, ty);
   } else if (v.tool === 'hand') {
     const h = habitatAt(s, tx, ty);
-    if (h) {
+    // A finger on a muddy animal washes it: tap a few times, or rub.
+    const muddy = h && animalAt(s, h, (p.x - v.camX) / v.tile - 0.5, (p.y - v.camY) / v.tile - 0.5);
+    if (h && muddy?.muddy && muddy.status === 'ok') {
+      ptr.scrubId = muddy.id;
+      ptr.scrubHab = h.id;
+      rub(h.id, muddy.id, 1 / T.scrubTaps);
+    } else if (h) {
       ptr.habId = h.id;
       ptr.offX = tx - h.x;
       ptr.offY = ty - h.y;
     }
   }
 });
+
+/** One bit of washing, with suds where the animal is. */
+function rub(habId: number, animalId: number, amount: number): void {
+  const h = s.habitats.find(h => h.id === habId);
+  const i = h ? h.animals.findIndex(a => a.id === animalId) : -1;
+  if (!h || i < 0) return;
+  const spot = animalSpot(s, h, h.animals[i], i);
+  const done = scrub(s, habId, animalId, amount);
+  if (!done) return;
+  fx(h.x + spot.x + (Math.random() - 0.5) * 0.5, h.y + spot.y - 0.1 + (Math.random() - 0.5) * 0.4, 'bubbles');
+  if (done === 'scrub') sfx('rub');
+}
 
 canvas.addEventListener('pointermove', e => {
   if (touches.has(e.pointerId)) touches.set(e.pointerId, pos(e));
@@ -537,6 +607,17 @@ canvas.addEventListener('pointermove', e => {
   if (!ptr || e.pointerId !== ptr.id || ptr.ui) return;
   const p = pos(e), [tx, ty] = tileAt(p.x, p.y);
   if (Math.hypot(p.x - ptr.sx, p.y - ptr.sy) > 12) ptr.moved = true;
+  if (ptr.scrubId) {
+    // Rubbing: every third of a tile of finger travel adds a little to the wash.
+    ptr.rubbed += Math.hypot(p.x - ptr.rubX, p.y - ptr.rubY);
+    ptr.rubX = p.x;
+    ptr.rubY = p.y;
+    while (ptr.rubbed > v.tile * 0.33) {
+      ptr.rubbed -= v.tile * 0.33;
+      rub(ptr.scrubHab, ptr.scrubId, 0.12);
+    }
+    return;
+  }
   if (v.tool === 'path') {
     paintTo(tx, ty);
   } else if (v.tool === 'smash') {
@@ -572,7 +653,7 @@ function pointerEnd(e: PointerEvent, cancelled: boolean): void {
   }
   if (was.ui) {
     if (uiHit(L, p.x, p.y) === was.ui) uiTap(L, was.ui);
-  } else if (v.tool === 'path' || v.tool === 'smash') {
+  } else if (v.tool === 'path' || v.tool === 'smash' || was.scrubId) {
     saveGame();
   } else if (v.drag) {
     if (v.drag.ok) moveHabitat(s, v.drag.habId, v.drag.x, v.drag.y);
@@ -651,7 +732,7 @@ setInterval(saveGame, 10000);
 // A small handle for smoke tests.
 (window as unknown as { __zoo: unknown }).__zoo = {
   get state() { return s; }, view: v, layout: () => layout(s, v),
-  sim: { placeHabitat, addAnimal, setFood, addItem, placeStand, placeDecor, setPath, callVet, step, release, careFor },
+  sim: { placeHabitat, addAnimal, setFood, addItem, placeStand, placeDecor, setPath, callVet, step, release, careFor, water, scrub, addGear },
 };
 
 resize();

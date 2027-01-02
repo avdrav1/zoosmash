@@ -5,8 +5,9 @@ import {
   addItem, scoop, callVet, smashAt, placeDecor, boosted, renameHabitat, hearts, baseHearts, exportSave, importSave, reachableHabitats,
   goalProgress, skipGoal, canPlaceHabitat, bounds, isBaby, catchMonkey, nextUnlock,
   careFor, release, releasable, renameAnimal,
+  water, scrub, addGear, troubles, wildReady, releasePrize,
 } from '../src/sim';
-import { SPECIES, SHOPS, BIOMES, PLOTS, FOODS, ITEMS } from '../src/data';
+import { SPECIES, SHOPS, BIOMES, PLOTS, FOODS, ITEMS, GEAR } from '../src/data';
 import type { SpeciesId } from '../src/data';
 import type { State } from '../src/sim';
 
@@ -94,6 +95,7 @@ describe('hearts', () => {
 
   it('adds poop over time, and three poops cost a heart until scooped', () => {
     const { s, id, h } = zebraZoo(false);
+    s.eventT = 9999;
     run(s, T.poopEvery * 3 + 1);
     refill(s, id);
     expect(h.poops.length).toBe(3);
@@ -333,7 +335,7 @@ describe('families', () => {
     const h = s.habitats[0];
     const tend = (secs: number) => {
       for (let i = 0; i < Math.round(secs / T.step); i++) {
-        if (i % 50 === 0) { h.bowl = T.bowlSecs; h.poops = []; }
+        if (i % 50 === 0) { h.bowl = T.bowlSecs; h.water = T.waterSecs; h.poops = []; for (const a of h.animals) a.muddy = false; }
         step(s);
       }
     };
@@ -453,19 +455,56 @@ describe('families', () => {
     expect(cute.s.stars - plain.s.stars).toBe(cute.s.wows * T.babyBonus);
   });
 
-  it('releases only grown, zoo-born animals, and always leaves two behind', () => {
+  it('offers a quick release only when an animal is ready and two would stay behind', () => {
     const { s, id, h, sp, tend } = pair('zebra');
-    expect(release(s, id)).toBe(false); // the two the player placed stay
-    tend(sp.wait + 1);
-    expect(release(s, id)).toBe(false); // the baby is too young
-    tend(T.babyGrow + 1);
+    tend(T.wildAfter - 20);
+    h.animals.splice(2); // no babies yet in this test
+    expect(releasable(s, h)).toBeUndefined(); // only two animals
+    expect(release(s, id)).toBe(false);
+    addAnimal(s, id, 'zebra');
+    expect(releasable(s, h)).toBeUndefined(); // three now, but nobody has lived here long enough
+    tend(25);
+    h.animals.splice(3);
+    const oldest = h.animals[0];
+    expect(releasable(s, h)).toBe(oldest); // the longest resident goes first
     const before = s.stars;
-    expect(releasable(s, h)).toBeTruthy();
     expect(release(s, id)).toBe(true);
     expect(s.stars).toBe(before + Math.max(T.releaseStars, Math.round(sp.unlock * T.releaseShare)));
     expect(s.released).toEqual(['zebra']);
     expect(s.releaseCount).toBe(1);
-    expect(h.animals.filter(a => a.born == null).length).toBe(2);
+    expect(h.animals.includes(oldest)).toBe(false);
+    expect(release(s, id)).toBe(false); // two are left
+  });
+
+  it('releases any grown animal the player picks, and pays only for one that is ready', () => {
+    const { s, id, h, sp, tend } = pair('zebra');
+    const [first, second] = h.animals;
+    expect(wildReady(s, first)).toBe(false);
+    expect(releasePrize(s, first)).toBe(0);
+    const before = s.stars;
+    expect(release(s, id, first.id)).toBe(true); // just arrived: it leaves, but earns nothing
+    expect(s.stars).toBe(before);
+    expect(s.releaseCount).toBe(0);
+    expect(s.released).toEqual([]);
+    tend(T.wildAfter + 1);
+    expect(releasePrize(s, second)).toBe(Math.max(T.releaseStars, Math.round(sp.unlock * T.releaseShare)));
+    expect(release(s, id, second.id)).toBe(true); // down to the last animal is allowed
+    expect(s.stars).toBeGreaterThan(before);
+    expect(h.animals.length).toBe(0);
+    expect(release(s, id, 12345)).toBe(false);
+  });
+
+  it('never releases a baby, an egg, or a sick animal', () => {
+    const { s, id, h, sp, tend } = pair('zebra');
+    tend(sp.wait + 1);
+    const baby = h.animals[2];
+    expect(release(s, id, baby.id)).toBe(false);
+    h.animals[0].status = 'sick';
+    expect(release(s, id, h.animals[0].id)).toBe(false);
+    const eggs = pair('penguin');
+    eggs.tend(eggs.sp.wait + 1);
+    expect(release(eggs.s, eggs.id, eggs.h.animals[2].id)).toBe(false);
+    expect(h.animals.length).toBe(3);
   });
 
   it('pays more for a golden animal and records the species', () => {
@@ -735,8 +774,8 @@ describe('zookeepers', () => {
     step(s);
     step(s);
     expect(count(s, 'scoop')).toBe(Math.floor(6 / T.keeperAt));
-    expect(count(s, 'feed')).toBe(1);
-    expect(zooCount(5)).toBe(0);
+    expect(count(s, 'feed')).toBe(Math.floor(6 / T.feederAt));
+    expect(zooCount(T.feederAt - 1)).toBe(0);
     function zooCount(n: number) {
       const z = zoo(n);
       step(z.s);
@@ -946,5 +985,250 @@ describe('animal names', () => {
     expect(a.name).toBe('Captain Stripe'); // cut to fit, like habitat names
     expect(importSave(exportSave(s))!.habitats[0].animals[0].name).toBe('Captain Stripe');
     expect(renameAnimal(s, id, 99999, 'Nobody')).toBe(false);
+  });
+});
+
+describe('water', () => {
+  it('runs dry after a while, costs a heart, and comes back with a refill', () => {
+    const { s, id, h } = zebraZoo(false);
+    s.eventT = 9999;
+    const keepFed = (secs: number) => { for (let i = 0; i < secs * 10; i++) { h.bowl = T.bowlSecs; h.poops = []; for (const a of h.animals) a.muddy = false; step(s); } };
+    keepFed(T.waterSecs - 2);
+    expect(troubles(h).thirsty).toBe(false);
+    expect(hearts(h, h.animals[0])).toBe(3);
+    keepFed(3);
+    expect(troubles(h).thirsty).toBe(true);
+    expect(hearts(h, h.animals[0])).toBe(2);
+    expect(water(s, id)).toBe(true);
+    expect(hearts(h, h.animals[0])).toBe(3);
+    expect(water(s, id)).toBe(false); // already full
+  });
+
+  it('does not drain an empty habitat, and fills the trough when the first animal arrives', () => {
+    const s = newState();
+    const id = placeHabitat(s, 13, 22, 'grass');
+    const h = s.habitats[0];
+    run(s, 30);
+    expect(h.water).toBe(T.waterSecs);
+    h.water = 0;
+    addAnimal(s, id, 'zebra');
+    expect(h.water).toBe(T.waterSecs);
+  });
+});
+
+describe('washing', () => {
+  function muddyZoo() {
+    const { s, id, h } = zebraZoo(false);
+    s.eventT = 9999;
+    for (let i = 0; i < T.mudAfter * 13 + 10; i++) { h.bowl = T.bowlSecs; h.water = T.waterSecs; h.poops = []; step(s); }
+    return { s, id, h };
+  }
+
+  it('gets one animal muddy at a time, which costs only that animal a heart', () => {
+    const { h } = muddyZoo();
+    const dirty = h.animals.filter(a => a.muddy);
+    expect(dirty.length).toBe(1);
+    expect(troubles(h).muddy).toBe(true);
+    expect(hearts(h, dirty[0])).toBe(2);
+    expect(hearts(h, h.animals.find(a => !a.muddy)!)).toBe(3);
+  });
+
+  it('washes an animal in a few taps and pays a star', () => {
+    const { s, id, h } = muddyZoo();
+    const a = h.animals.find(a => a.muddy)!;
+    const before = s.stars;
+    for (let i = 1; i < T.scrubTaps; i++) expect(scrub(s, id, a.id)).toBe('scrub');
+    expect(a.muddy).toBe(true);
+    expect(scrub(s, id, a.id)).toBe('clean');
+    expect(a.muddy).toBe(false);
+    expect(s.stars).toBe(before + T.washStars);
+    expect(hearts(h, a)).toBe(3);
+    expect(scrub(s, id, a.id)).toBeNull(); // nothing to wash
+    expect(s.events).toContain('wash');
+  });
+
+  it('adds up small rubs the same as taps', () => {
+    const { s, id, h } = muddyZoo();
+    const a = h.animals.find(a => a.muddy)!;
+    let n = 0;
+    while (scrub(s, id, a.id, 0.12) === 'scrub') n++;
+    expect(a.muddy).toBe(false);
+    expect(n).toBe(8); // nine rubs of 0.12 pass 1
+  });
+
+  it('never muddies a baby', () => {
+    const { s, h } = zebraZoo(false);
+    s.eventT = 9999;
+    const baby = { id: 999, species: 'zebra' as const, status: 'ok' as const, zero: 0, sick: 0, boost: 0, born: 0, careT: 9999 };
+    h.animals = [baby];
+    run(s, T.babyGrow - 5);
+    expect(baby).not.toHaveProperty('muddy');
+  });
+});
+
+describe('crowding', () => {
+  it('costs a heart above the limit, and a release puts it right', () => {
+    const { s, id, h } = zebraZoo(false);
+    for (let i = 2; i < T.crowdAt; i++) addAnimal(s, id, 'zebra');
+    expect(troubles(h).crowded).toBe(false);
+    expect(hearts(h, h.animals[0])).toBe(3);
+    addAnimal(s, id, 'zebra');
+    expect(troubles(h).crowded).toBe(true);
+    expect(h.animals.every(a => hearts(h, a) === 2)).toBe(true);
+    expect(release(s, id, h.animals[4].id)).toBe(true);
+    expect(hearts(h, h.animals[0])).toBe(3);
+  });
+
+  it('does not count eggs or dead animals as taking up room', () => {
+    const { h } = zebraZoo(false);
+    for (let i = 0; i < 2; i++) h.animals.push({ id: 900 + i, species: 'zebra', status: 'ok', zero: 0, sick: 0, boost: 0 });
+    h.animals.push({ id: 950, species: 'zebra', status: 'ok', zero: 0, sick: 0, boost: 0, egg: 50 });
+    h.animals.push({ id: 951, species: 'zebra', status: 'dead', zero: 0, sick: 0, boost: 0 });
+    expect(h.animals.length).toBe(6);
+    expect(troubles(h).crowded).toBe(false);
+  });
+
+  it('stops a family growing once the habitat is crowded', () => {
+    const s = newState(5);
+    s.stars = 1e6; s.seenStars = 1e6; s.goal = 99; s.eventT = 9999;
+    const id = placeHabitat(s, 13, 22, 'grass');
+    for (let i = 0; i < T.crowdAt + 1; i++) addAnimal(s, id, 'zebra');
+    setFood(s, id, 'hay');
+    const h = s.habitats[0];
+    for (let i = 0; i < (SPECIES.zebra.wait + 30) * 10; i++) {
+      h.bowl = T.bowlSecs; h.water = T.waterSecs; h.poops = []; for (const a of h.animals) a.muddy = false;
+      step(s);
+    }
+    expect(h.animals.length).toBe(T.crowdAt + 1);
+  });
+});
+
+describe('weather', () => {
+  const forceEvent = (s: State, kind: string) => {
+    for (let i = 0; i < 600 && kindNow(s) !== kind; i++) { s.event = null; s.eventT = 0; step(s); }
+    expect(kindNow(s)).toBe(kind);
+  };
+
+  it('keeps weather gear locked until its price, and allows one of each per habitat', () => {
+    const { s, id, h } = zebraZoo(false);
+    expect(addGear(s, id, 'cover')).toBe(false);
+    s.stars = GEAR.cover.unlock;
+    expect(addGear(s, id, 'cover')).toBe(true);
+    expect(addGear(s, id, 'cover')).toBe(false);
+    expect(addGear(s, id, 'sprinkler')).toBe(false);
+    s.stars = GEAR.sprinkler.unlock;
+    expect(addGear(s, id, 'sprinkler')).toBe(true);
+    expect(h.gear).toEqual(['cover', 'sprinkler']);
+  });
+
+  it('muddies animals caught in the rain, unless the habitat has a cover', () => {
+    const s = newState(4);
+    s.stars = 1e6; s.seenStars = 1e6; s.goal = 99;
+    const open = placeHabitat(s, 9, 22, 'grass'), dry = placeHabitat(s, 15, 22, 'grass');
+    for (const id of [open, dry]) { addAnimal(s, id, 'zebra'); addAnimal(s, id, 'zebra'); setFood(s, id, 'hay'); }
+    addGear(s, dry, 'cover');
+    forceEvent(s, 'rain');
+    const [a, b] = s.habitats;
+    expect(a.animals.every(x => x.muddy)).toBe(true);
+    expect(b.animals.some(x => x.muddy)).toBe(false);
+  });
+
+  it('makes animals hot and thirsty in a heat wave, unless the habitat has a sprinkler', () => {
+    const s = newState(4);
+    s.stars = 1e6; s.seenStars = 1e6; s.goal = 99;
+    const bare = placeHabitat(s, 9, 22, 'grass'), cool = placeHabitat(s, 15, 22, 'grass');
+    for (const id of [bare, cool]) { addAnimal(s, id, 'zebra'); addAnimal(s, id, 'zebra'); setFood(s, id, 'hay'); }
+    addGear(s, cool, 'sprinkler');
+    forceEvent(s, 'heat');
+    const [a, b] = s.habitats;
+    for (const h of [a, b]) { h.bowl = T.bowlSecs; h.water = T.waterSecs; h.poops = []; for (const x of h.animals) x.muddy = false; }
+    run(s, 10);
+    expect(troubles(a).hot).toBe(true);
+    expect(troubles(b).hot).toBe(false);
+    expect(hearts(a, a.animals[0])).toBe(2);
+    expect(hearts(b, b.animals[0])).toBe(3);
+    expect(T.waterSecs - a.water).toBeCloseTo(10 * T.heatDrain, 0);
+    expect(T.waterSecs - b.water).toBeCloseTo(10, 0);
+    run(s, T.heatSecs);
+    expect(s.event).toBeNull();
+    expect(troubles(a).hot).toBe(false); // the heat passes
+  });
+});
+
+describe('care keepers', () => {
+  const SPOTS = [[9, 20], [14, 20], [9, 25], [16, 25], [5, 20], [20, 20]];
+  function zoo(n: number) {
+    const s = newState(3);
+    s.stars = 1e6; s.seenStars = 1e6; s.eventT = 9999; s.goal = 99;
+    SPOTS.slice(0, n).forEach(([x, y]) => {
+      const id = placeHabitat(s, x, y, 'grass');
+      addAnimal(s, id, 'zebra');
+      addAnimal(s, id, 'zebra');
+      setFood(s, id, 'hay');
+    });
+    return s;
+  }
+
+  it('has feeders top up water as well as food', () => {
+    const s = zoo(T.feederAt);
+    run(s, T.waterSecs * 2);
+    expect(s.staff.some(k => k.role === 'feed')).toBe(true);
+    expect(s.habitats.every(h => h.water > 0 && h.bowl > 0)).toBe(true);
+  });
+
+  it('sends a groomer at the fifth habitat, who washes without earning stars', () => {
+    const few = zoo(T.groomerAt - 1), many = zoo(T.groomerAt);
+    step(few);
+    step(many);
+    expect(few.staff.some(k => k.role === 'wash')).toBe(false);
+    expect(many.staff.filter(k => k.role === 'wash').length).toBe(1);
+    for (const h of many.habitats) h.animals[0].muddy = true;
+    const before = many.stars;
+    run(many, 40);
+    expect(many.habitats.some(h => h.animals.some(a => a.muddy))).toBe(false);
+    expect(many.events).toContain('wash');
+    expect(many.stars).toBe(before); // no paths, so no visitors: any change would be the groomer's
+  });
+});
+
+describe('families and care troubles', () => {
+  it('lets a muddy pair still start a family, and only pauses the wait in a heat wave', () => {
+    const s = newState(9);
+    s.stars = 1e6; s.seenStars = 1e6; s.goal = 99; s.eventT = 9999;
+    const id = placeHabitat(s, 13, 22, 'grass');
+    addAnimal(s, id, 'zebra');
+    addAnimal(s, id, 'zebra');
+    setFood(s, id, 'hay');
+    const h = s.habitats[0];
+    const tend = (secs: number) => { for (let i = 0; i < secs * 10; i++) { h.bowl = T.bowlSecs; h.water = T.waterSecs; h.poops = []; step(s); } };
+    for (const a of h.animals) a.muddy = true;
+    tend(20);
+    expect(h.loveT).toBeGreaterThan(19);
+    s.event = { kind: 'heat', left: 10, total: 10, x: 0, y: 0, tx: 0, ty: 0 };
+    tend(5);
+    expect(h.loveT).toBeGreaterThan(19); // paused, not lost
+    expect(h.loveT).toBeLessThan(21);
+    tend(10);
+    h.water = 0;
+    step(s);
+    expect(h.loveT).toBe(0); // a dry trough starts the wait over
+  });
+});
+
+describe('care save migration', () => {
+  it('gives an older save full troughs, no gear, and clean animals', () => {
+    const { s } = zebraZoo();
+    run(s, 10);
+    const old = JSON.parse(exportSave(s));
+    for (const h of old.state.habitats) {
+      for (const k of ['water', 'mudT', 'gear', 'hot']) delete h[k];
+      for (const a of h.animals) delete a.since;
+    }
+    const loaded = importSave(JSON.stringify(old))!;
+    const h = loaded.habitats[0];
+    expect([h.water, h.mudT, h.gear, h.hot]).toEqual([T.waterSecs, T.mudAfter, [], false]);
+    expect(hearts(h, h.animals[0])).toBe(3);
+    run(loaded, 5); // and the zoo runs on
+    expect(loaded.habitats[0].water).toBeLessThan(T.waterSecs);
   });
 });
